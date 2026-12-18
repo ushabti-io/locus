@@ -25,11 +25,11 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/Nano-Nimbus/locus"
-Documentation = "https://github.com/Nano-Nimbus/locus/wiki"
-Repository = "https://github.com/Nano-Nimbus/locus"
-"Bug Tracker" = "https://github.com/Nano-Nimbus/locus/issues"
-Changelog = "https://github.com/Nano-Nimbus/locus/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/ushabti-io/locus"
+Documentation = "https://github.com/ushabti-io/locus/wiki"
+Repository = "https://github.com/ushabti-io/locus"
+"Bug Tracker" = "https://github.com/ushabti-io/locus/issues"
+Changelog = "https://github.com/ushabti-io/locus/blob/main/CHANGELOG.md"
 
 [project.scripts]
 locus = "locus.cli:main"

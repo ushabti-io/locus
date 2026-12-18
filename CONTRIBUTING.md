@@ -58,7 +58,7 @@ content cryptographically distinguishable from operator-authorized content.
 ## 2. Getting started
 
 ```sh
-git clone https://github.com/Nano-Nimbus/locus
+git clone https://github.com/ushabti-io/locus
 cd locus
 uv sync --extra dev
 ```

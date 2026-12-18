@@ -7,7 +7,7 @@
 #   3. locus-security sign-all    --palace <palace-root>
 #   4. Run agents with: locus --palace <palace-root> --security --task "..."
 #
-# See: https://github.com/Nano-Nimbus/locus/blob/main/docs/security.md
+# See: https://github.com/ushabti-io/locus/blob/main/docs/security.md
 
 version: "1"
 

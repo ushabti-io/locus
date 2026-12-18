@@ -1,10 +1,10 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.Nano-Nimbus/locus",
+  "name": "io.github.ushabti-io/locus",
   "description": "Hierarchical markdown memory palace for AI agents — structured palace navigation via MCP tools.",
   "version": "0.9.0",
   "repository": {
-    "url": "https://github.com/Nano-Nimbus/locus",
+    "url": "https://github.com/ushabti-io/locus",
     "source": "github"
   },
   "packages": [

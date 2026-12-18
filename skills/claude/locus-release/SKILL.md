@@ -109,7 +109,7 @@ Check all four badges in `README.md` are correct:
 
 | Badge | Expected |
 |---|---|
-| CI | Points to `.github/workflows/ci.yml` on `Nano-Nimbus/locus` |
+| CI | Points to `.github/workflows/ci.yml` on `ushabti-io/locus` |
 | PyPI version | Slug is `locus-mcp`; auto-updates from PyPI — verify the link resolves to the correct package |
 | Python version | Matches `requires-python` in `pyproject.toml` (currently `3.11+`) |
 | License | Matches the `LICENSE` file (currently MIT) |
@@ -144,7 +144,7 @@ After `docker.yml` completes:
 
 ```bash
 # Confirm the image tag exists on GHCR
-gh api /orgs/Nano-Nimbus/packages/container/locus-mcp/versions \
+gh api /orgs/ushabti-io/packages/container/locus-mcp/versions \
   --jq '.[] | {tags: .metadata.container.tags, created: .created_at}' | head -20
 ```
 
@@ -165,7 +165,7 @@ grep "ARG LOCUS_MCP_VERSION" Dockerfile
 [ ] README.md badges: CI workflow URL correct, PyPI slug correct, Python version matches pyproject.toml
 [ ] Dockerfile ARG LOCUS_MCP_VERSION matches release version
 [ ] PyPI: locus-mcp X.Y.Z live at pypi.org/project/locus-mcp/
-[ ] GHCR: ghcr.io/nano-nimbus/locus-mcp:X.Y.Z image published
+[ ] GHCR: ghcr.io/ushabti-io/locus-mcp:X.Y.Z image published
 [ ] bench-mcp.py: 40/40 pass, p95 < 50ms
 [ ] bench-compare.py: palace ≥ 87% pass
 [ ] docs/img/ charts regenerated

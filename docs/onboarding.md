@@ -9,7 +9,7 @@ are knowledge. Agents navigate it on demand — only loading what they need.
 
 **Claude:**
 ```sh
-git clone https://github.com/Nano-Nimbus/locus.git
+git clone https://github.com/ushabti-io/locus.git
 cd locus
 make install-skills            # copies skills/claude/* to ~/.claude/skills/
 ```
