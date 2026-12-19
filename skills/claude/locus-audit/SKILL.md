@@ -27,13 +27,14 @@ list of recommended actions and writes reports to `_metrics/`.
 ## When to run
 
 Run `/locus-audit` when:
-- Any room has accumulated 5+ session logs
+- Any room has accumulated more than 5 session logs
 - A recent run had unexpectedly high retrieval depth
 - `/locus-feedback fail` has been used more than once recently
 - You haven't run an audit in more than 30 days
 
-The locus skill will suggest running an audit when trigger conditions are met
-(see the audit algorithm at
+The locus skill suggests running an audit at the end of a run (its Step 10)
+when `_metrics/_last-audit.txt` is missing or 20+ runs have been recorded since
+it, or a room it read is near its limits (see "Audit Trigger Conditions" in
 https://github.com/ushabti-io/locus/blob/main/spec/audit-algorithm.md).
 
 ---
@@ -59,7 +60,8 @@ locus-audit --palace <palace_root> [--room <room-path>]
 
 If the CLI is not installed, perform the audit manually:
 - Discover rooms (dirs with a matching `<dir-name>.md` main file)
-- Collect signals per room (line counts, session log count, mtime of oldest log)
+- Collect signals per room (line counts, session log count, age of oldest log
+  from its `YYYY-MM-DD` filename, mtime if the name has no date)
 - Load `_metrics/*.json` for retrieval and feedback signals
 - Score each room per the audit algorithm linked above
 - Build the action items list
@@ -73,8 +75,10 @@ Print the full markdown health report. Highlight:
 
 ### 4. Write reports
 
-Write `_metrics/audit-<timestamp>.md` and `_metrics/audit-<timestamp>.json`.
-Update `_metrics/_last-audit.txt` with the current timestamp.
+The CLI does this itself (unless `--no-write`). In a manual audit, write
+`_metrics/audit-<timestamp>.md` and `_metrics/audit-<timestamp>.json`, and
+update `_metrics/_last-audit.txt` with the audit timestamp
+(`YYYY-MM-DDTHH:MM:SSZ`).
 
 ### 5. Propose next steps
 
