@@ -19,6 +19,10 @@ Fixes from the December 2026 claims review, where the code did not do what
 - `fix(agent)`: under `--security`, Write, Edit, MultiEdit and NotebookEdit calls targeting `.sig/`, `.security/`, the key store or `locus-security.yaml` are denied. Bash is still not path-guarded; this is documented.
 - `docs`: corrected `docs/security.md`, the `locus-security` skill, README, CONTRIBUTING, architecture, onboarding and `spec/mcp-server.md` to match (seven hard rules, the real SECURITY CONTEXT header, conditional auto-signing, `init-config`, the `memory_write` boundary not yet enforced).
 
+Follow-up fixes:
+
+- `fix(mcp)`: a `memory_search` hit was tagged `[TRUSTED]` by verifying the file on disk while its title, description and snippet came from the recall index, which can be stale (a refresh that loses the SQLite lock searches the old index). An unsigned draft cached before the file was replaced and signed came back `[TRUSTED]`, and auto-signing stayed on. A hit is now `[TRUSTED]` only when the index row's content hash matches the file and the signature covers that same text; otherwise it is `[DATA]` and counts as unverified.
+
 ### `locus lint` and `locus index`: OKF conformance and generated indexes
 
 Two commands that make an OKF bundle, a palace, or a Claude Code memory

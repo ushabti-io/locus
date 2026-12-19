@@ -145,6 +145,15 @@ class Document:
     body: str = ""
 
 
+def text_hash(text: str) -> str:
+    """Content hash stored per document: sha256 of ``text`` as UTF-8.
+
+    ``text`` is the file as :meth:`pathlib.Path.read_text` returns it (UTF-8,
+    universal newlines), which is how :meth:`RecallIndex.refresh` reads it.
+    """
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
 def extract_document(root: Path, file: Path, text: str, mtime: float) -> Document:
     """Lift frontmatter into :class:`Document` fields; body is the rest of the file."""
     fm, body = split_frontmatter(text)
@@ -257,6 +266,10 @@ class Hit:
     tier: str
     stale: bool
     score: float
+    # sha256 of the text this row was indexed from (see :func:`text_hash`).
+    # Lets a caller check that the title, description and snippet it is about
+    # to show still describe the file on disk; not part of the JSON output.
+    content_hash: str = field(default="", repr=False)
 
     @property
     def summary(self) -> str:
@@ -265,6 +278,7 @@ class Hit:
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
+        data.pop("content_hash", None)
         data["summary"] = self.summary
         return data
 
@@ -504,7 +518,7 @@ class RecallIndex:
                 except OSError:
                     seen.discard(key)
                     continue
-                content_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
+                content_hash = text_hash(text)
                 if prev is not None and prev[3] == content_hash:
                     con.execute(
                         "UPDATE docs SET mtime_ns = ?, size = ? WHERE id = ?",
@@ -588,7 +602,7 @@ class RecallIndex:
         weights = ", ".join(str(w) for w in _BM25_WEIGHTS)
         sql = [
             f"""SELECT d.root, d.path, d.type, d.title, d.description, d.tags, d.modified,
-                       d.status, d.stale_after, d.tier, d.excerpt,
+                       d.status, d.stale_after, d.tier, d.excerpt, d.content_hash,
                        bm25(docs_fts, {weights}) AS score,
                        snippet(docs_fts, {_BODY_COLUMN}, '', '', '...', 20) AS snip,
                        docs_fts.body AS body
@@ -642,9 +656,10 @@ class RecallIndex:
                 tier=tier,
                 stale=is_stale(status, stale_after, moment),
                 score=round(float(score), 4),
+                content_hash=content_hash,
             )
             for (root, path, doc_type, title, description, tags, modified, status,
-                 stale_after, tier, excerpt, score, snip, body) in rows
+                 stale_after, tier, excerpt, content_hash, score, snip, body) in rows
         ]
         hits.sort(key=lambda h: (round(h.score, 3), -_TIER_RANK.get(h.tier, 0), _desc(h.modified)))
         return hits[:k]

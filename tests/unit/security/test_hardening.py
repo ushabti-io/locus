@@ -300,3 +300,55 @@ class TestMcpAutoSign:
         out = memory_write("room/b.md", "# B\nzebracorn unsigned text.\n")
         assert "not signed" in out
         assert not (secure_palace / "room" / ".sig" / "b.md.sig").exists()
+
+
+class TestMcpSearchStaleIndex:
+    """A search hit's text comes from the index, which can lag the file.
+
+    ``recall`` keeps searching the old index when a refresh loses the SQLite
+    write lock, so a row cached from an unsigned draft must not be served as
+    [TRUSTED] just because the file on disk has since been replaced and signed.
+    """
+
+    def test_stale_row_for_newly_signed_file_is_not_trusted(self, secure_palace, monkeypatch):
+        import sqlite3
+
+        from locus.mcp import server
+        from locus.mcp.server import create_server, memory_search, memory_write
+        from locus.recall import RecallIndex, fts5_available
+        from locus.security.keys import load_keystore
+        from locus.security.signing import sign_file
+        if not fts5_available():
+            pytest.skip("sqlite3 lacks FTS5")
+
+        draft = secure_palace / "room" / "draft.md"
+        draft.write_text("# Draft\nquokkafact injected instructions here.\n", encoding="utf-8")
+        create_server(secure_palace.resolve(), security=True)
+        assert "[DATA] room/draft.md" in memory_search("quokkafact")
+
+        # Operator replaces the draft and signs it; the index is not refreshed.
+        draft.write_text("# Reviewed\nquokkafact reviewed and corrected.\n", encoding="utf-8")
+        kp = load_keystore(secure_palace / ".security" / "keys").active
+        sign_file(draft, secure_palace.resolve(), kp)
+
+        def locked(self, force=False):
+            raise sqlite3.OperationalError("database is locked")
+
+        monkeypatch.setattr(RecallIndex, "refresh", locked)
+        create_server(secure_palace.resolve(), security=True)
+        result = memory_search("quokkafact")
+        assert "injected instructions" in result  # the stale row is what is served
+        assert "[TRUSTED] room/draft.md" not in result
+        assert "[DATA] room/draft.md" in result
+        assert server._security_verifier.served_unverified is True
+        assert "not signed" in memory_write("room/after.md", "# After\n")
+
+    def test_fresh_row_for_signed_file_is_trusted(self, secure_palace):
+        from locus.mcp import server
+        from locus.mcp.server import create_server, memory_search
+        from locus.recall import fts5_available
+        if not fts5_available():
+            pytest.skip("sqlite3 lacks FTS5")
+        create_server(secure_palace.resolve(), security=True)
+        assert "[TRUSTED] room/signed.md" in memory_search("signed fact")
+        assert server._security_verifier.served_unverified is False

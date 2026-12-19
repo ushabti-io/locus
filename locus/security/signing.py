@@ -44,6 +44,9 @@ class VerificationResult:
     key_id: str | None = None
     signed_at: str | None = None
     age_seconds: float | None = None
+    # The content hash the signature covers (set only when trusted), so a
+    # caller can bind what it serves to the exact bytes that were verified.
+    content_sha256: str | None = None
 
 
 def _slug_from_path(p: Path) -> str:
@@ -262,6 +265,7 @@ def verify_file(path: Path, palace_root: Path, keystore: KeyStore) -> Verificati
         key_id=key_id,
         signed_at=signed_at,
         age_seconds=age_seconds,
+        content_sha256=stored_sha256,
     )
 
 
