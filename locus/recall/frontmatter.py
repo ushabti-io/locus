@@ -6,7 +6,8 @@ else.  The parser covers the subset of YAML that palaces, OKF bundles, and
 Claude Code memory files actually use:
 
 - ``key: value`` scalars (surrounding quotes stripped, trailing comments dropped)
-- flow lists ``[a, b, c]``
+- flow lists ``[a, b, c]`` and flow mappings ``{ by: x, at: y }``, nested
+  either way (``[{by: x}]``)
 - block lists of scalars (``- item``) and of mappings (``- by: x`` / ``  at: y``)
 - nested mappings (``metadata:`` / ``  type: project``), any depth
 
@@ -118,13 +119,74 @@ def _parse_list(lines: list[_Line], i: int, indent: int) -> tuple[list[Any], int
 
 
 def _scalar_or_flow(raw: str) -> Any:
-    raw = _strip_comment(raw)
+    return _flow(_strip_comment(raw))
+
+
+def _flow(raw: str) -> Any:
+    """A flow list, a flow mapping, or a scalar.
+
+    A flow collection that does not split cleanly (an unbalanced bracket or a
+    mapping entry with no ``key:``) is kept as its raw string, the same
+    fallback every other unsupported construct gets.
+    """
+    raw = raw.strip()
     if raw.startswith("[") and raw.endswith("]"):
-        inner = raw[1:-1].strip()
-        if not inner:
-            return []
-        return [_unquote(part.strip()) for part in inner.split(",") if part.strip()]
+        parts = _split_flow(raw[1:-1])
+        if parts is None:
+            return raw
+        return [_flow(part) for part in parts]
+    if raw.startswith("{") and raw.endswith("}"):
+        parts = _split_flow(raw[1:-1])
+        if parts is None:
+            return raw
+        mapping: dict[str, Any] = {}
+        for part in parts:
+            key, sep, value = part.partition(":")
+            key = _unquote(key.strip())
+            if not sep or not _KEY_RE.fullmatch(key) or (value and value[0] != " "):
+                return raw
+            mapping[key] = _flow(value)
+        return mapping
     return _unquote(raw)
+
+
+def _split_flow(inner: str) -> list[str] | None:
+    """Split a flow collection's contents on its top-level commas.
+
+    Commas inside quotes or nested brackets do not split.  A quote only opens
+    where a YAML scalar can start, so the apostrophe in ``[don't, x]`` is
+    plain text rather than an unterminated string.  Returns ``None``
+    when the brackets do not balance.
+    """
+    parts: list[str] = []
+    depth = 0
+    quote = ""
+    start = 0
+    for position, character in enumerate(inner):
+        if quote:
+            if character == quote:
+                quote = ""
+        elif character in ("'", '"') and _opens_quote(inner[start:position]):
+            quote = character
+        elif character in "[{":
+            depth += 1
+        elif character in "]}":
+            depth -= 1
+            if depth < 0:
+                return None
+        elif character == "," and depth == 0:
+            parts.append(inner[start:position])
+            start = position + 1
+    if depth or quote:
+        return None
+    parts.append(inner[start:])
+    return [part.strip() for part in parts if part.strip()]
+
+
+def _opens_quote(before: str) -> bool:
+    """True when a quote after ``before`` starts a scalar rather than sits in one."""
+    before = before.rstrip()
+    return not before or before[-1] in ":[{"
 
 
 def _strip_comment(raw: str) -> str:

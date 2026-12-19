@@ -103,3 +103,43 @@ class TestEmptyArchiveStatus:
         assert violation.fixable
         fixed = fix_text(load_doc(tmp_path, note), self.CONFIG, _FixedDates(None))
         assert fixed is not None and "status: deprecated" in fixed
+
+
+class TestFlowMappingGenerated:
+    def test_flow_mapping_parses_to_a_dict(self) -> None:
+        from locus.recall.frontmatter import parse_mapping
+
+        assert parse_mapping("generated: { by: process:x/1 }") == {
+            "generated": {"by": "process:x/1"}
+        }
+        assert parse_mapping("verified: [{by: human:a, at: 2026-01-01}]") == {
+            "verified": [{"by": "human:a", "at": "2026-01-01"}]
+        }
+
+    def test_flow_list_keeps_quoted_commas_and_apostrophes(self) -> None:
+        from locus.recall.frontmatter import parse_mapping
+
+        assert parse_mapping('tags: ["a, b", don\'t]') == {"tags": ["a, b", "don't"]}
+
+    def test_flow_generated_without_at_is_linted(self, tmp_path: Path) -> None:
+        note = tmp_path / "note.md"
+        note.write_text("---\ntype: Reference\ngenerated: { by: process:x/1 }\n---\nBody.\n")
+        assert "okf.generated-at" in rules(lint_root(tmp_path, ConformConfig()))
+
+    def test_flow_generated_without_by_is_linted(self, tmp_path: Path) -> None:
+        note = tmp_path / "note.md"
+        note.write_text("---\ntype: Reference\ngenerated: {at: 2026-01-01}\n---\nBody.\n")
+        assert "okf.generated-by" in rules(lint_root(tmp_path, ConformConfig()))
+
+    @pytest.mark.parametrize(
+        ("line", "expected"),
+        [
+            ("generated: { by: x }", "generated: { by: x, at: 2026-01-02 }"),
+            ("generated: {by: x}", "generated: {by: x, at: 2026-01-02}"),
+        ],
+    )
+    def test_fix_fills_flow_generated_at(self, tmp_path: Path, line: str, expected: str) -> None:
+        note = tmp_path / "note.md"
+        note.write_text(f"---\ntype: Reference\n{line}\n---\nBody.\n")
+        fixed = fix_text(load_doc(tmp_path, note), ConformConfig(), _FixedDates("2026-01-02"))
+        assert fixed == f"---\ntype: Reference\n{expected}\n---\nBody.\n"

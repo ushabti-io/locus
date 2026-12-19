@@ -88,8 +88,9 @@ and rebuilds it.
 | body (FTS only) | everything after the frontmatter |
 
 **Frontmatter parser.** Dependency-free, covering `key: value` scalars,
-`[a, b]` flow lists, block lists of scalars and of mappings, and nested
-mappings. Unknown keys are preserved; unparseable values are kept as raw
+`[a, b]` flow lists, `{ by: x, at: y }` flow mappings (nested either way, as
+in `[{by: x}]`), block lists of scalars and of mappings, and nested mappings.
+Commas inside quotes or nested brackets do not split a flow collection. Unknown keys are preserved; unparseable values are kept as raw
 strings. A file without a valid opening and closing `---` has no frontmatter.
 
 ---
