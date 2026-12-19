@@ -72,7 +72,7 @@ def scaffold_root() -> Path:
         "Packaged templates are missing from this installation "
         f"(looked in {_PACKAGED_ROOT} and {_REPO_ROOT}). "
         "Reinstall locus-mcp, or report it at "
-        "https://github.com/Nano-Nimbus/locus/issues"
+        "https://github.com/ushabti-io/locus/issues"
     )
 
 

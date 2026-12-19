@@ -34,7 +34,7 @@ Run `/locus-audit` when:
 
 The locus skill will suggest running an audit when trigger conditions are met
 (see the audit algorithm at
-https://github.com/Nano-Nimbus/locus/blob/main/spec/audit-algorithm.md).
+https://github.com/ushabti-io/locus/blob/main/spec/audit-algorithm.md).
 
 ---
 

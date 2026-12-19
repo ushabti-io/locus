@@ -1,8 +1,8 @@
 # Locus
 
-<!-- mcp-name: io.github.Nano-Nimbus/locus -->
+<!-- mcp-name: io.github.ushabti-io/locus -->
 
-[![CI](https://github.com/Nano-Nimbus/locus/actions/workflows/ci.yml/badge.svg)](https://github.com/Nano-Nimbus/locus/actions/workflows/ci.yml)
+[![CI](https://github.com/ushabti-io/locus/actions/workflows/ci.yml/badge.svg)](https://github.com/ushabti-io/locus/actions/workflows/ci.yml)
 [![PyPI version](https://img.shields.io/pypi/v/locus-mcp.svg)](https://pypi.org/project/locus-mcp/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
@@ -34,7 +34,7 @@ palace/
 An agent reads `INDEX.md`, navigates to the relevant room, and reads only that room.
 Session logs accumulate until consolidation merges them into canonical files.
 
-See the [wiki](https://github.com/Nano-Nimbus/locus/wiki) for full documentation.
+See the [wiki](https://github.com/ushabti-io/locus/wiki) for full documentation.
 
 ---
 
@@ -84,7 +84,7 @@ variants honest cost more than it returned.
 Install them from a clone:
 
 ```sh
-git clone https://github.com/Nano-Nimbus/locus.git
+git clone https://github.com/ushabti-io/locus.git
 cd locus
 make install-skills            # copies skills/claude/* to ~/.claude/skills/
 make install-skills-dry        # print what would be copied, write nothing
@@ -180,7 +180,7 @@ export LOCUS_PALACE=~/.locus
 locus-mcp
 ```
 
-See [MCP Server Configuration](https://github.com/Nano-Nimbus/locus/wiki/MCP-Server-Configuration)
+See [MCP Server Configuration](https://github.com/ushabti-io/locus/wiki/MCP-Server-Configuration)
 for the full client setup guide and `spec/mcp-server.md` for architecture details.
 
 ---

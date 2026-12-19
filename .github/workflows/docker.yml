@@ -34,5 +34,5 @@ jobs:
           push: true
           build-args: LOCUS_MCP_VERSION=${{ steps.version.outputs.version }}
           tags: |
-            ghcr.io/nano-nimbus/locus-mcp:${{ steps.version.outputs.version }}
-            ghcr.io/nano-nimbus/locus-mcp:latest
+            ghcr.io/ushabti-io/locus-mcp:${{ steps.version.outputs.version }}
+            ghcr.io/ushabti-io/locus-mcp:latest
