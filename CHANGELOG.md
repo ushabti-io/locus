@@ -22,6 +22,8 @@ Fixes from the December 2026 claims review, where the code did not do what
 Follow-up fixes:
 
 - `fix(mcp)`: a `memory_search` hit was tagged `[TRUSTED]` by verifying the file on disk while its title, description and snippet came from the recall index, which can be stale (a refresh that loses the SQLite lock searches the old index). An unsigned draft cached before the file was replaced and signed came back `[TRUSTED]`, and auto-signing stayed on. A hit is now `[TRUSTED]` only when the index row's content hash matches the file and the signature covers that same text; otherwise it is `[DATA]` and counts as unverified.
+- `fix(mcp)`: palace resolution step 5 (`~/.locus`) bypassed the bootstrap rules of steps 1 to 3: a read-only `~/.locus` raised `PermissionError` at startup, an existing empty one got only `INDEX.md`, and a signed one got an unsigned `INDEX.md` that failed `verify-all`. It now follows the same rules. The locus skill no longer calls the skeleton "50-line" and says a signed palace is never bootstrapped.
+- `fix(mcp)`: `memory_list` and palace bootstrapping tested for `INDEX.md` with `Path.is_file()`, which on macOS and Windows also matches an OKF `index.md`. They now compare names exactly (`locus.utils.has_exact_file`), and bootstrapping never writes `INDEX.md` over a differently-cased file.
 
 ### `locus lint` and `locus index`: OKF conformance and generated indexes
 

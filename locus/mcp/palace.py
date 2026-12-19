@@ -6,7 +6,7 @@ import logging
 import os
 from pathlib import Path
 
-from locus.utils import protected_path_reason, slug_from_path
+from locus.utils import has_exact_file, protected_path_reason, slug_from_path
 
 log = logging.getLogger("locus.mcp.palace")
 
@@ -56,8 +56,9 @@ def find_palace(palace_arg: str | None = None) -> Path:
     5. ``~/.locus/`` global palace
 
     Steps 1 to 3 and 5 name a directory that is meant to *be* a palace, so
-    each of them is bootstrapped when it has no ``INDEX.md`` yet (see
-    :func:`_bootstrap_if_needed`).  Step 4 is left untouched: a Claude Code
+    each of them is bootstrapped by the same rules when it has no
+    ``INDEX.md`` yet (see :func:`_bootstrap_if_needed`); step 5 first creates
+    ``~/.locus`` when it does not exist.  Step 4 is left untouched: a Claude Code
     memory directory already has ``MEMORY.md`` as its entry point and is
     owned by Claude Code, not by Locus.
     """
@@ -93,9 +94,16 @@ def find_palace(palace_arg: str | None = None) -> Path:
     if home_locus.is_dir():
         log.debug("palace resolved from ~/.locus: %s", home_locus.resolve())
     else:
-        _bootstrap_palace(home_locus)
+        # There is nothing else left to serve, so a ~/.locus that cannot be
+        # created is a startup error rather than something to skip.
+        try:
+            home_locus.mkdir(parents=True)
+        except OSError as exc:
+            raise ValueError(f"Cannot create the global palace at {home_locus}: {exc}") from exc
         log.info("palace bootstrapped at %s", home_locus)
-    _ensure_index(home_locus)
+    # Same rules as steps 1 to 3: an empty directory gets the full skeleton,
+    # a signed palace is left alone, and a read-only one is logged and skipped.
+    _bootstrap_if_needed(home_locus.resolve())
     return home_locus.resolve()
 
 
@@ -135,15 +143,28 @@ def _bootstrap_palace(palace: Path) -> None:
 
 
 def _ensure_index(palace: Path) -> None:
-    """Write INDEX.md if it doesn't exist yet."""
+    """Write INDEX.md if it doesn't exist yet.
+
+    The existence test is by exact name.  A differently-cased file such as an
+    OKF ``index.md`` is not a palace index, but on a case-insensitive
+    filesystem writing ``INDEX.md`` would overwrite it, so it is left alone.
+    """
+    if has_exact_file(palace, "INDEX.md"):
+        return
     index = palace / "INDEX.md"
-    if not index.exists():
-        from datetime import date
-        index.write_text(
-            _INDEX_TEMPLATE.format(date=date.today().isoformat()),
-            encoding="utf-8",
+    if index.exists():
+        log.info(
+            "not creating %s: a differently-cased file with that name exists and "
+            "this filesystem would overwrite it",
+            index,
         )
-        log.info("created %s", index)
+        return
+    from datetime import date
+    index.write_text(
+        _INDEX_TEMPLATE.format(date=date.today().isoformat()),
+        encoding="utf-8",
+    )
+    log.info("created %s", index)
 
 
 def _is_signed(palace: Path) -> bool:
@@ -163,7 +184,7 @@ def _bootstrap_if_needed(palace: Path) -> None:
     skip bootstrapping entirely; this closes that gap.
 
     - An empty directory gets the full skeleton (``global/``, ``projects/``,
-      ``INDEX.md``), exactly like the ``~/.locus`` fallback.
+      ``INDEX.md``).
     - A non-empty directory without ``INDEX.md`` gets only ``INDEX.md``; its
       existing layout is left alone.
     - A directory that already has ``INDEX.md`` is not touched.
@@ -178,7 +199,7 @@ def _bootstrap_if_needed(palace: Path) -> None:
     it just wrote.  A palace that keeps signatures has a deliberate layout, so
     resolving it must not change it.
     """
-    if (palace / "INDEX.md").is_file():
+    if has_exact_file(palace, "INDEX.md"):
         return
     if _is_signed(palace):
         log.info(

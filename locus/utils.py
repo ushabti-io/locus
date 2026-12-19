@@ -16,6 +16,21 @@ def slug_from_path(p: Path) -> str:
     return str(p).replace("/", "-")
 
 
+def has_exact_file(directory: Path, name: str) -> bool:
+    """Case-sensitive test for a regular file named exactly ``name`` in ``directory``.
+
+    macOS and Windows filesystems are case-insensitive, so
+    ``(directory / "INDEX.md").is_file()`` is also True when only an OKF
+    ``index.md`` exists.  This lists the directory and compares names
+    exactly.  Same rule as ``locus.conform.model.has_file``, kept here so the
+    MCP server can use it without importing the conform package.
+    """
+    try:
+        return any(entry.name == name and entry.is_file() for entry in directory.iterdir())
+    except OSError:
+        return False
+
+
 # Name of the security policy file at a palace root.
 SECURITY_CONFIG_NAME = "locus-security.yaml"
 

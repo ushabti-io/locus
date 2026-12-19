@@ -95,9 +95,11 @@ The Agent SDK CLI (`locus --palace DIR --task "..."`) does not: `--palace` is a
 required argument there, with no environment or filesystem fallback.
 
 Cases 1, 2, 3, and 5 each name a directory that is meant to be a palace, so each is
-bootstrapped when it has no `INDEX.md`: a 50-line `INDEX.md` skeleton is written, and
-`global/` and `projects/` are created when the directory is empty. Case 4 is left
-alone. A Claude Code memory directory already has `MEMORY.md` as its entry point and
+bootstrapped when it has no `INDEX.md`: a short skeleton `INDEX.md` (an empty routing
+table) is written, and `global/` and `projects/` are created when the directory is
+empty. A palace that already carries signatures (`.sig/` sidecars) is never
+bootstrapped, because an unsigned `INDEX.md` would fail verification, and a
+read-only directory is skipped. Case 4 is left alone. A Claude Code memory directory already has `MEMORY.md` as its entry point and
 belongs to Claude Code, not to Locus.
 
 Three things worth knowing:

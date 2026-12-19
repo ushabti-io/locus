@@ -22,6 +22,7 @@ from mcp.server.fastmcp import FastMCP
 from locus.mcp.palace import assert_readable, assert_writable, safe_resolve
 from locus.recall import RecallError, fts5_available
 from locus.recall import recall as _recall
+from locus.utils import has_exact_file
 
 log = logging.getLogger("locus.mcp.server")
 
@@ -72,7 +73,9 @@ def memory_list(path: str = "") -> str:
 
     if not path or path.strip() == "":
         index = root / "INDEX.md"
-        if index.is_file():
+        # Exact-name check: on a case-insensitive filesystem is_file() would
+        # also accept an OKF index.md and serve it as the palace index.
+        if has_exact_file(root, "INDEX.md"):
             log.debug("returning INDEX.md (%d bytes)", index.stat().st_size)
             content = _read_bounded(index, "INDEX.md")
             if _security_verifier is not None:

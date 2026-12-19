@@ -140,14 +140,20 @@ If neither is provided, the server resolves the palace using this priority order
 2. `LOCUS_PALACE` environment variable
 3. `.locus/` in the current working directory
 4. **Auto-memory bridge** — `~/.claude/projects/<slug>/memory/` (see below)
-5. `~/.locus/` global palace (bootstrapped if absent)
+5. `~/.locus/` global palace (created if absent)
 
 Whichever directory steps 1, 2, 3, or 5 resolve to is given a skeleton
-`INDEX.md` when it has none (an empty directory also gets `global/` and
-`projects/`). Existing files are never modified, and a read-only root is
-logged and skipped. Step 4 is the exception: a Claude Code memory directory
-already has `MEMORY.md` as its entry point and is owned by Claude Code, so
-Locus never writes into it during resolution.
+`INDEX.md` when it has none (an empty directory, including a freshly created
+`~/.locus/`, also gets `global/` and `projects/`). Existing files are never
+modified: the `INDEX.md` test is by exact name, and a differently-cased file
+such as an OKF `index.md` is left alone rather than overwritten on a
+case-insensitive filesystem. A read-only root is logged and skipped, and a
+palace that already holds signature sidecars (`.sig/*.sig`) is never
+bootstrapped, since an unsigned `INDEX.md` would fail `verify-all`. If
+`~/.locus/` does not exist and cannot be created, startup fails. Step 4 is the
+exception: a Claude Code memory directory already has `MEMORY.md` as its entry
+point and is owned by Claude Code, so Locus never writes into it during
+resolution.
 
 ---
 
