@@ -209,12 +209,17 @@ uv run pytest tests/unit/test_mcp.py -v
 
 | Module | What it covers |
 |---|---|
-| `tests/unit/test_mcp.py` | MCP tools, path safety, write guards, search |
+| `tests/unit/test_mcp.py` | MCP tools, path safety, write guards, search, palace resolution and the auto-memory bridge |
 | `tests/unit/test_recall.py` | Frontmatter parser, FTS5 index, ranking, staleness, config, `locus recall` CLI |
 | `tests/unit/test_metrics.py` | Agent run metrics schema and aggregation |
 | `tests/unit/test_audit.py` | Palace health auditor (scanner, scorer, reporter) |
 | `tests/unit/test_signals.py` | Inferred feedback signal classifier |
-| `tests/unit/test_auto_memory.py` | Claude Code auto-memory bridge |
+| `tests/unit/test_conform.py` | `locus lint` / `locus index`: rules, fixer, generators |
+| `tests/unit/test_conform_regressions.py` | Regression tests for lint/index review findings |
+| `tests/unit/test_scaffold.py` | `locus init` and the packaged templates |
+| `tests/unit/test_agent_run.py` | Agent SDK run loop with a stubbed `query` (metrics, model) |
+| `tests/unit/test_install_skills.py` | `scripts/install-skills.sh` guards and dry run |
+| `tests/unit/test_cli_version.py` | `--version` on every console script |
 | `tests/unit/security/test_config.py` | Security config loading and defaults |
 | `tests/unit/security/test_keys.py` | Keypair generation, save, load, rotation |
 | `tests/unit/security/test_signing.py` | File signing, verification, sidecar format |
@@ -222,6 +227,7 @@ uv run pytest tests/unit/test_mcp.py -v
 | `tests/unit/security/test_taint.py` | Taint classification, nonce detection, tracker |
 | `tests/unit/security/test_review_fixes.py` | Regression tests for all P1/P2 review findings |
 | `tests/unit/security/test_cli.py` | `locus-security` CLI: key init, bulk sign/verify, rotation |
+| `tests/unit/security/test_hardening.py` | Regression tests for the December 2026 security review |
 
 **Coverage requirements:**
 
@@ -322,11 +328,16 @@ Locus uses **semver** (`MAJOR.MINOR.PATCH`). In practice:
 
 ### Bumping the version
 
-Version is set in one place — `pyproject.toml`:
+The version lives in `pyproject.toml`, and is repeated in three places that
+must be bumped with it:
+
+- `pyproject.toml`: `[project] version`
+- `Dockerfile`: `ARG LOCUS_MCP_VERSION` (the image installs that version from PyPI)
+- `server.json`: the top-level `version` and `packages[0].version` (MCP registry)
 
 ```toml
 [project]
-version = "0.9.0"
+version = "X.Y.Z"
 ```
 
 `uv.lock` reflects the version automatically (the `locus-mcp` package entry updates).
@@ -337,7 +348,7 @@ commit the updated lockfile.
 
 Before tagging a release:
 
-1. `pyproject.toml` — update `version`
+1. `pyproject.toml`, `Dockerfile` and `server.json` — update the version in all three
 2. `uv sync` — regenerate `uv.lock`
 3. `CHANGELOG.md` — add a section for the new version (see [Documenting changes](#9-documenting-changes))
 4. `README.md` — update roadmap table

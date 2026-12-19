@@ -46,8 +46,8 @@ packages = ["locus"]
 
 # The palace and configuration templates are data the installed CLI reads
 # (locus init, locus-security init-config), so they have to be inside the
-# wheel. They stay at the repository root because CLAUDE.md, CONTRIBUTING.md
-# and the skills all cite those paths as the canonical structural reference;
+# wheel. They stay at the repository root because CONTRIBUTING.md, the README
+# and the skills cite those paths as the canonical structural reference;
 # force-include puts one copy of each under locus/_scaffold/ at build time.
 [tool.hatch.build.targets.wheel.force-include]
 "templates" = "locus/_scaffold/templates"

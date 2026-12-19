@@ -123,6 +123,17 @@ All path arguments are validated before any file I/O:
    `memory_search` drops any hit whose resolved path is outside the palace
    root, the same rule `memory_read` applies.
 
+Further behaviour clients can rely on:
+
+- A leading `/` is stripped, so `/etc/passwd` is looked up as `etc/passwd`
+  inside the palace (and normally reported as not found), not rejected.
+- The write extension check is case-sensitive: `.MD` is rejected.
+- Reads and writes are capped at 500 KB; a larger file returns an error string
+  instead of its contents.
+- `memory_list(<file>)` returns the file's contents, like `memory_read`.
+- A room listing names every entry, including dot-directories and non-markdown
+  files, and is not trust-tagged under `--security`.
+
 ---
 
 ## Configuration
@@ -200,7 +211,7 @@ room at startup to avoid re-deriving the same patterns.
 projects/<project-slug>/
   code-patterns/
     code-patterns.md    # Canonical conventions (naming, idioms, anti-patterns)
-    sessions/           # Per-session logs (raw findings before consolidation)
+    sessions/           # Per-session logs (written by the skill layer; read-only over MCP)
 ```
 
 **Workflow**:
@@ -234,7 +245,7 @@ requiring external databases or vector stores.
   "mcpServers": {
     "locus": {
       "command": "uvx",
-      "args": ["locus-agent", "locus-mcp", "--palace", "/path/to/palace"]
+      "args": ["locus-mcp", "--palace", "/path/to/palace"]
     }
   }
 }
@@ -266,7 +277,7 @@ not mutually exclusive:
 |---|---|---|
 | Navigate palace | Step 1–2 (read INDEX, follow rooms) | `memory_list` + `memory_read` |
 | Write canonical facts | Step 3 | `memory_write` |
-| Write session logs | Step 4 | `memory_write` (append) |
+| Write session logs | Step 4 | Not available: `sessions/` is write-blocked and `memory_write` has no append mode |
 | Full-text search | Not available | `memory_search` |
 | Works without tool approval | No (Bash/Read/Write required) | Yes (single MCP permission) |
 

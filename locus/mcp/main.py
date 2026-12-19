@@ -5,7 +5,8 @@ Usage
     locus-mcp [--palace PATH] [--transport {stdio,sse}]
 
 If ``--palace`` is omitted the server resolves the palace root via
-``LOCUS_PALACE`` env var, ``.locus/`` in CWD, or ``~/.locus/``.
+``LOCUS_PALACE`` env var, ``.locus/`` in CWD, the Claude Code auto-memory
+directory for CWD (``~/.claude/projects/<slug>/memory/``), or ``~/.locus/``.
 
 For SSE transport, set ``FASTMCP_HOST`` / ``FASTMCP_PORT`` env vars to
 control the bind address (defaults: 127.0.0.1:8000).  If ``LOCUS_API_KEY``

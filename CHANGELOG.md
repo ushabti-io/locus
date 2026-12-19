@@ -4,6 +4,8 @@
 
 - `chore`: updated repository, wiki, issue tracker, CI badge, MCP registry name (`io.github.ushabti-io/locus`), and GHCR image (`ghcr.io/ushabti-io/locus-mcp`) references after the move from the Nano-Nimbus organization to `ushabti-io`.
 - `docs`: rewrote `CLAUDE.md` to match the shipped module layout and CLI commands, and archived `SPECIFICATION.md` to `docs/history/SPECIFICATION.md` as superseded by `spec/` (#60).
+- `chore(lint)`: `[tool.ruff.lint]` in `pyproject.toml` pins the rule set (`E4`, `E7`, `E9`, `F`); the 15 findings it reported are fixed, and CI now runs `ruff check locus/ tests/ scripts/` before the tests.
+- `docs`: December 2026 claims sweep. `CLAUDE.md` no longer says ruff is missing from the `dev` extra or that `spec/` holds the security design, and names `locus/scaffold.py`; CONTRIBUTING lists the real test files and the three places the version lives (`pyproject.toml`, `Dockerfile`, `server.json`); the README roadmap covers v0.10 and v0.11 and no longer claims a K8s deploy the repo does not contain; `spec/mcp-server.md` fixes the Claude Desktop example (`uvx locus-mcp`), drops the claim that session logs can be written over MCP, and documents the leading-`/`, 500 KB, case-sensitive extension and listing behaviours; `spec/write-modes.md` and `spec/room-conventions.md` say what tooling does not enforce; `smithery.yaml` and `locus-mcp` help list all five palace resolution steps.
 
 ### Security hardening
 

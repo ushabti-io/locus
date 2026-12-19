@@ -30,6 +30,9 @@ a session. Raw material for future consolidation.
 
 **Location:** `<room>/sessions/YYYY-MM-DD.md`
 
+Session logs are written by the skill layer (file tools). The MCP server
+write-blocks `sessions/`, so MCP-only clients cannot write them.
+
 **Rules:**
 - Append-only — never edit a session log after writing
 - One file per calendar day per room; create a new file each day

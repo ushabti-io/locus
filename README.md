@@ -413,6 +413,7 @@ spec/             Palace convention definitions:
   audit-algorithm.md    Palace health scoring
   health-report-format.md  Audit report structure
   inferred-feedback.md  Disagreement signal classification
+  reference-analysis.md Analysis of the reference memory layout the conventions came from
 templates/        Templates for INDEX.md, rooms, session logs, locus-security.yaml
                   (`locus init --show list`; both trees ship inside the wheel)
 skills/
@@ -458,9 +459,11 @@ locus/
 | v0.4 - Self Evaluation | ✅ Complete | Palace audit, health reports, inferred feedback |
 | v0.5 - MCP Server | ✅ Complete | MCP server with memory_list/read/write/search |
 | v0.6 - Public release | ✅ Complete | Benchmarks, docs, CI, PyPI |
-| v0.7 - Remote MCP Server | ✅ Complete | SSE transport, Bearer auth, Docker image, K8s deploy |
+| v0.7 - Remote MCP Server | ✅ Complete | SSE transport, Bearer auth, Docker image (deployment manifests are not in this repo) |
 | v0.8 - Auto-Memory Bridge | ✅ Complete | Claude Code auto-memory detection, memory_batch tool |
 | v0.9 - Security System | ✅ Complete | Ed25519 signing, taint tracking, nonce watermark, --security flag |
+| v0.10 - Versioning and skills | ✅ Complete | `--version` flag, skill sync, palace-init skill |
+| v0.11 - Recall, lint and hardening | 🚧 In progress | `locus recall`, `locus lint`/`index`, `locus init`, `locus-security` CLI, FTS5 search, security and docs review fixes |
 
 ---
 

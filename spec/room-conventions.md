@@ -2,6 +2,10 @@
 
 A room is a directory. Its contents are the knowledge stored at that locus.
 
+These are conventions for authors and agents. `locus lint` enforces only the
+room main-file rule (`locus.room-main-file`) and size limits; naming, nesting
+depth, session-log filenames and section order are not checked by any tool.
+
 ## Directory Naming
 
 - kebab-case, all lowercase
