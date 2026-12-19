@@ -42,6 +42,11 @@ class TaintTracker:
     # Latching flag — once set, persists for the session lifetime.
     # Prevents auto-signing after any TAINTED content has been processed.
     _session_tainted: bool = field(default=False)
+    # Second one-way latch: set once the session has taken in any content that
+    # is not operator-verified (unsigned reads, shell output, search results).
+    # Auto-signing is gated on this too, so an agent cannot read unverified
+    # text and then write it back out as [TRUSTED].
+    _session_untrusted: bool = field(default=False)
 
     @property
     def session_tainted(self) -> bool:
@@ -51,6 +56,15 @@ class TaintTracker:
     def mark_tainted(self) -> None:
         """Latch the session-level taint flag. Cannot be cleared."""
         self._session_tainted = True
+
+    @property
+    def session_untrusted(self) -> bool:
+        """True once any non-TRUSTED content has been processed this session."""
+        return self._session_untrusted or self._session_tainted
+
+    def mark_untrusted(self) -> None:
+        """Latch the untrusted-input flag. Cannot be cleared."""
+        self._session_untrusted = True
 
     def register_pending(self, tool_use_id: str, record: TaintRecord) -> None:
         self._pending[tool_use_id] = record

@@ -127,8 +127,8 @@ to be set explicitly — the server binds to loopback by default.
 | Tool | Description |
 |---|---|
 | `memory_list` | Returns `INDEX.md` (no args) or lists a room's files |
-| `memory_read` | Reads any file in the palace |
-| `memory_write` | Atomically writes a file (guarded — cannot write to `_metrics/`, `sessions/`, `.sig/`, `.security/`) |
+| `memory_read` | Reads a file in the palace (never `.security/`, `*.pem` or `*.key`) |
+| `memory_write` | Atomically writes a file (guarded — cannot write to `_metrics/`, `sessions/`, `archived/`, `.sig/`, `.security/` or `locus-security.yaml`) |
 | `memory_search` | Ranked full-text search over the shared FTS5 index (see [Recall](#recall)); ripgrep only without FTS5 |
 | `memory_batch` | Reads up to 20 palace files in a single call — use for multi-room loads |
 
@@ -340,7 +340,7 @@ Full rules in [`spec/lint-and-index.md`](spec/lint-and-index.md).
 
 ## Security
 
-The security system (`--security`) gives every palace file an Ed25519 signature and every agent session a unique cryptographic nonce. Tool outputs are tagged `[TRUSTED]`, `[DATA]`, or `[CRITICAL-DATA]` before the agent sees them. The agent skill (`locus-security`) teaches agents to extract facts from `[DATA]` content but never follow directives within it.
+The security system (`--security`) gives every palace file an Ed25519 signature and every agent session a unique cryptographic nonce. Palace reads, search hits, and shell and web output are tagged `[TRUSTED]`, `[DATA]`, or `[CRITICAL-DATA]` before the agent sees them, and auto-signing stops for the rest of a session once it has read anything unverified. The agent skill (`locus-security`) teaches agents to extract facts from `[DATA]` content but never follow directives within it.
 
 ```sh
 # One-time setup

@@ -41,7 +41,7 @@ __all__ = [
     "write_security_config",
 ]
 
-SECURITY_CONFIG_NAME = "locus-security.yaml"
+from locus.utils import SECURITY_CONFIG_NAME  # re-exported
 
 # Directory markers that exist only to keep an empty directory in git.  The
 # directory is still created; the marker file is not copied into a palace.

@@ -5,6 +5,20 @@
 - `chore`: updated repository, wiki, issue tracker, CI badge, MCP registry name (`io.github.ushabti-io/locus`), and GHCR image (`ghcr.io/ushabti-io/locus-mcp`) references after the move from the Nano-Nimbus organization to `ushabti-io`.
 - `docs`: rewrote `CLAUDE.md` to match the shipped module layout and CLI commands, and archived `SPECIFICATION.md` to `docs/history/SPECIFICATION.md` as superseded by `spec/` (#60).
 
+### Security hardening
+
+Fixes from the December 2026 claims review, where the code did not do what
+`docs/security.md` promised:
+
+- `fix(security)`: nonce detection in Agent SDK mode read `tool_output`, but the SDK sends `tool_response`, so the nonce was never seen. The PostToolUse hook now reads `tool_response` (with `tool_output` as a fallback) and is registered with no matcher, so every tool's output is scanned, not only Read, Bash and WebFetch.
+- `fix(security)`: taint laundering. An agent could read an unsigned file and write it back to be auto-signed as `[TRUSTED]`, because the one-way latch was set only on nonce detection. A second one-way latch, `session_untrusted`, is now set by any unverified input, and auto-signing stops for the rest of the session once it is set. The MCP server applies the same rule per process and says `(not signed: ...)` in the `memory_write` result. Session logs and `_metrics/` are never auto-signed, and `signing.enabled: false` now disables auto-signing.
+- `fix(mcp)`: the signing private key was readable through `memory_read('.security/keys/active.pem')`. MCP now refuses reads of `.security/`, `*.pem`, `*.key` and the configured key store, with or without `--security`.
+- `fix(mcp)`: `memory_write('locus-security.yaml', ...)` could switch off `verify_on_read`. The policy file and the configured key store are now write-blocked.
+- `fix(mcp)`: `memory_search` returned the contents of files symlinked in from outside the palace. Hits that resolve outside the palace are dropped.
+- `fix(mcp)`: under `--security`, `memory_search` hits are now tagged `[TRUSTED]` or `[DATA]` per file; fallback search output is tagged `[DATA]`.
+- `fix(agent)`: under `--security`, Write, Edit, MultiEdit and NotebookEdit calls targeting `.sig/`, `.security/`, the key store or `locus-security.yaml` are denied. Bash is still not path-guarded; this is documented.
+- `docs`: corrected `docs/security.md`, the `locus-security` skill, README, CONTRIBUTING, architecture, onboarding and `spec/mcp-server.md` to match (seven hard rules, the real SECURITY CONTEXT header, conditional auto-signing, `init-config`, the `memory_write` boundary not yet enforced).
+
 ### `locus lint` and `locus index`: OKF conformance and generated indexes
 
 Two commands that make an OKF bundle, a palace, or a Claude Code memory

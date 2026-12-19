@@ -19,7 +19,7 @@ from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP
 
-from locus.mcp.palace import assert_writable, safe_resolve
+from locus.mcp.palace import assert_readable, assert_writable, safe_resolve
 from locus.recall import RecallError, fts5_available
 from locus.recall import recall as _recall
 
@@ -38,6 +38,21 @@ def _root() -> Path:
     if _palace_root is None:
         raise RuntimeError("Palace root not initialised — call create_server() first.")
     return _palace_root
+
+
+def _key_store() -> Path | None:
+    """The configured key store when security is on, else None."""
+    if _security_verifier is None:
+        return None
+    return _security_verifier.config.key_store_path
+
+
+def _readable(rel_path: str) -> Path:
+    """Resolve ``rel_path`` inside the palace and refuse key material."""
+    root = _root()
+    target = safe_resolve(root, rel_path)
+    assert_readable(root, target, _key_store())
+    return target
 
 
 # ---------------------------------------------------------------------------
@@ -66,7 +81,7 @@ def memory_list(path: str = "") -> str:
         log.warning("INDEX.md not found at palace root: %s", root)
         return f"No INDEX.md found at palace root: {root}"
 
-    target = safe_resolve(root, path)
+    target = _readable(path)
 
     if target.is_file():
         log.debug("memory_list returning file contents: %s", target)
@@ -101,9 +116,9 @@ def memory_read(path: str) -> str:
     Returns the full file contents as a string, prefixed with [TRUSTED] or [DATA]
     when the security system is active.
     """
-    root = _root()
+    _root()  # fail fast if the server was not initialised
     log.debug("memory_read path=%r", path)
-    target = safe_resolve(root, path)
+    target = _readable(path)
 
     if not target.exists():
         log.info("memory_read: file not found: %s", path)
@@ -129,15 +144,16 @@ def memory_write(path: str, content: str) -> str:
     """Write content to a file within the palace.
 
     ``path`` is relative to the palace root.  The write is atomic (write to a
-    temp file, then rename).  Writes to ``_metrics/``, ``sessions/``, or
-    ``archived/`` are rejected, as are non-text file extensions.
+    temp file, then rename).  Writes to ``_metrics/``, ``sessions/``,
+    ``archived/``, ``.sig/``, ``.security/`` and ``locus-security.yaml`` are
+    rejected, as are non-text file extensions.
 
     Creates parent directories as needed.
     """
     root = _root()
     log.debug("memory_write path=%r len=%d", path, len(content))
     target = safe_resolve(root, path)
-    assert_writable(root, target)   # raises ValueError (logged by FastMCP) if blocked
+    assert_writable(root, target, _key_store())  # raises ValueError (logged by FastMCP) if blocked
 
     byte_len = len(content.encode("utf-8"))
     if byte_len > _MAX_WRITE_BYTES:
@@ -172,14 +188,11 @@ def memory_write(path: str, content: str) -> str:
     lines = content.count("\n") + (1 if content and not content.endswith("\n") else 0)
     log.info("memory_write: wrote %d lines to %s", lines, path)
 
-    if _security_verifier is not None and _security_verifier.config.signing.auto_sign_writes:
-        try:
-            _security_verifier.sign(target)
-            log.debug("auto-signed %s after write", path)
-        except Exception as exc:
-            log.warning("auto-sign failed for %s: %s", path, exc)
+    note = ""
+    if _security_verifier is not None:
+        note = _security_verifier.maybe_sign_write(target, path)
 
-    return f"Written {lines} lines to {path}"
+    return f"Written {lines} lines to {path}{note}"
 
 
 # ---------------------------------------------------------------------------
@@ -205,7 +218,7 @@ def memory_search(query: str, path: str = "") -> str:
     """
     root = _root()
     log.debug("memory_search query=%r path=%r", query, path or "(palace root)")
-    search_root = safe_resolve(root, path) if path and path.strip() else root
+    search_root = _readable(path) if path and path.strip() else root
 
     if not search_root.exists():
         log.info("memory_search: search path not found: %s", path)
@@ -222,12 +235,30 @@ def memory_search(query: str, path: str = "") -> str:
     try:
         result = _search_rg(query, search_root, root)
         log.debug("memory_search: rg backend, %d result lines", result.count("\n"))
-        return result
     except FileNotFoundError:
         log.info("memory_search: rg not found, falling back to Python re")
         result = _search_python(query, search_root, root)
         log.debug("memory_search: python backend, %d result lines", result.count("\n"))
-        return result
+    if _security_verifier is not None and not result.startswith("No matches"):
+        # Fallback output mixes lines from many files without per-file
+        # verification, so the whole result is unverified.
+        result = _security_verifier.tag_unverified(result)
+    return result
+
+
+def _inside_palace(palace_root: Path, rel: str) -> Path | None:
+    """Return the resolved file for ``rel`` if it stays inside the palace.
+
+    The recall index follows symlinked directories, so a hit can name a file
+    whose real location is outside the palace.  Such hits are dropped, and so
+    is key material, matching what ``memory_read`` would refuse.
+    """
+    try:
+        target = safe_resolve(palace_root, rel)
+        assert_readable(palace_root, target, _key_store())
+    except ValueError:
+        return None
+    return target
 
 
 def _search_index(query: str, search_root: Path, palace_root: Path) -> str:
@@ -240,13 +271,30 @@ def _search_index(query: str, search_root: Path, palace_root: Path) -> str:
         return f"No matches for '{query}'"
 
     lines: list[str] = []
-    for number, hit in enumerate(hits, 1):
+    number = 0
+    for hit in hits:
+        target = _inside_palace(palace_root, hit.path)
+        if target is None:
+            log.warning("memory_search: dropping hit outside the palace: %s", hit.path)
+            continue
+        tag = ""
+        show_text = True
+        if _security_verifier is not None:
+            tag, show_text = _security_verifier.hit_tag(target, hit.path)
+            tag += " "
+        number += 1
         flags = hit.tier + (", STALE" if hit.stale else "")
-        lines.append(f"{number}. {hit.path}  [{flags}]  {hit.title}  (modified {hit.modified[:10]})")
+        lines.append(
+            f"{number}. {tag}{hit.path}  [{flags}]  {hit.title}  (modified {hit.modified[:10]})"
+        )
+        if not show_text:
+            continue
         if hit.description:
             lines.append(f"   {hit.description}")
         if hit.snippet:
             lines.append(f"   {hit.snippet}")
+    if not lines:
+        return f"No matches for '{query}'"
     return "\n".join(lines)
 
 
@@ -343,6 +391,8 @@ def _search_python(query: str, search_root: Path, palace_root: Path) -> str:
     for md_file in md_files:
         if len(results) >= 20:
             break
+        if _inside_palace(palace_root, md_file.relative_to(palace_root).as_posix()) is None:
+            continue
         try:
             text_lines = md_file.read_text(encoding="utf-8", errors="replace").splitlines()
         except OSError:
@@ -394,7 +444,7 @@ def memory_batch(paths: list[str]) -> str:
             f"Too many paths ({len(paths)}); limit is {_MAX_BATCH_PATHS}"
         )
 
-    root = _root()
+    _root()  # fail fast if the server was not initialised
     log.debug("memory_batch: %d paths", len(paths))
 
     def _process_one(path: str) -> str:
@@ -402,7 +452,7 @@ def memory_batch(paths: list[str]) -> str:
         display = path.replace("\n", " ").replace("\r", " ")
         header = f"## {display}"
         try:
-            target = safe_resolve(root, path)
+            target = _readable(path)
         except ValueError as exc:
             return f"{header}\n\n_Path error: {exc}_"
 
@@ -438,17 +488,68 @@ class _SecurityVerifier:
         self._keystore = load_keystore(config.key_store_path)
         self._palace_root = palace_root
         self._CRITICAL = CriticalityLevel.CRITICAL
+        # One-way latch: set once this server process has returned any content
+        # that is not operator-verified.  The MCP server cannot see what the
+        # client does with what it reads, so after that point it stops
+        # auto-signing writes: a client that read unsigned text could be
+        # writing it straight back, and signing it would launder it into
+        # [TRUSTED].  Restart the server to reset.
+        self.served_unverified = False
+
+    def _verify(self, target: Path):
+        from locus.security.signing import verify_file
+        return verify_file(target, self._palace_root, self._keystore)
+
+    def tag_unverified(self, content: str) -> str:
+        """Tag content that was not verified file by file."""
+        self.served_unverified = True
+        tag = self.config.rule_for(self.config.boundaries.memory_read).tag or "[DATA]"
+        return f"{tag}\n{content}"
+
+    def hit_tag(self, target: Path, rel_path: str) -> tuple[str, bool]:
+        """Trust tag for one search hit, and whether its text may be shown."""
+        if not self.config.signing.verify_on_read:
+            self.served_unverified = True
+            return "[DATA]", True
+        if self._verify(target).trusted:
+            return "[TRUSTED]", True
+        self.served_unverified = True
+        rule = self.config.rule_for(self.config.boundaries.memory_read)
+        if rule.block and not self.config.signing.allow_unsigned_reads:
+            return "[SECURITY ERROR: unverified, text withheld]", False
+        return rule.tag or "[DATA]", True
+
+    def maybe_sign_write(self, target: Path, rel_path: str) -> str:
+        """Auto-sign a written file when policy allows; return a note for the caller."""
+        signing = self.config.signing
+        if not (signing.enabled and signing.auto_sign_writes):
+            return ""
+        if self.served_unverified:
+            log.warning(
+                "auto-sign suppressed for %s: this server has served unverified content",
+                rel_path,
+            )
+            return " (not signed: this session has read unverified content)"
+        try:
+            self.sign(target)
+            log.debug("auto-signed %s after write", rel_path)
+            return " (signed)"
+        except Exception as exc:
+            log.warning("auto-sign failed for %s: %s", rel_path, exc)
+            return " (signing failed)"
 
     def tag_content(self, target: Path, rel_path: str, content: str) -> str:
         """Verify file and prepend trust tag."""
         if not self.config.signing.verify_on_read:
+            self.served_unverified = True
             return content
 
-        from locus.security.signing import verify_file
-        result = verify_file(target, self._palace_root, self._keystore)
+        result = self._verify(target)
 
         if result.trusted:
             return f"[TRUSTED]\n{content}"
+
+        self.served_unverified = True
 
         boundary = self.config.boundaries.memory_read
         rule = self.config.rule_for(boundary)

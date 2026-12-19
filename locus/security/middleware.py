@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from locus.utils import protected_path_reason
+
 from .config import CriticalityLevel, SecurityConfig
 from .keys import KeyStore
 from .signing import verify_file
@@ -29,6 +31,14 @@ _TOOL_BOUNDARY: dict[str, str] = {
 }
 
 _MCP_TOOL_BOUNDARY = "mcp_tool_result"
+
+# Tools whose output carries no file or external content worth tainting on.
+# Skill loads operator-installed instructions; Glob returns paths only.
+_NO_CONTENT_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit", "Glob", "Skill"})
+
+# Directories whose files are never auto-signed.
+_UNSIGNED_DIRS = frozenset({"_metrics", "sessions"})
+
 
 
 @dataclass
@@ -221,15 +231,21 @@ class SecurityMiddleware:
     async def post_tool_use_hook(
         self, input_data: dict[str, Any], tool_use_id: str, context: Any
     ) -> dict[str, Any]:
-        """Inject trust tags into tool output and check for nonce exfiltration."""
+        """Inject trust tags into tool output and check for nonce exfiltration.
+
+        Registered for every tool, so the nonce scan covers all output, not
+        only the tools that have a pending taint record.
+        """
         tool_name: str = input_data.get("tool_name", "")
-        tool_output = input_data.get("tool_output", "")
+        # The Agent SDK delivers tool output as ``tool_response``; ``tool_output``
+        # is accepted as a fallback for older callers.
+        tool_output = input_data.get("tool_response")
+        if tool_output is None:
+            tool_output = input_data.get("tool_output", "")
 
         pending = self._ctx.taint_tracker.pop_pending(tool_use_id)
-        if pending is None:
-            return {}
-
         content_str = str(tool_output) if tool_output else ""
+        source = pending.source if pending is not None else tool_name
 
         # Check for nonce exfiltration in the output.
         # This check is unconditional — even TRUSTED-tagged files must be scanned.
@@ -240,14 +256,14 @@ class SecurityMiddleware:
             log.critical(
                 "NONCE EXFILTRATION: session nonce found in output of %s (source=%s)",
                 tool_name,
-                pending.source,
+                source,
             )
             self._ctx.taint_tracker.mark_tainted()
             entry = AuditEntry(
                 event="nonce_exfiltration",
                 tool_name=tool_name,
                 tool_use_id=tool_use_id,
-                source=pending.source,
+                source=source,
                 taint_level=TaintLevel.TAINTED.value,
                 boundary="external",
                 blocked=False,
@@ -262,8 +278,18 @@ class SecurityMiddleware:
             )
             return {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": additional}}
 
+        if pending is None:
+            # No verification happened for this call. Output from tools that
+            # return content (Grep, MCP tools, a Read outside the palace) is
+            # unverified, so it latches the untrusted-input flag.
+            if tool_name not in _NO_CONTENT_TOOLS and content_str:
+                self._ctx.taint_tracker.mark_untrusted()
+            return {}
+
         if pending.taint_level == TaintLevel.TAINTED:
             self._ctx.taint_tracker.mark_tainted()
+        elif pending.taint_level != TaintLevel.TRUSTED:
+            self._ctx.taint_tracker.mark_untrusted()
 
         if pending.tag:
             tag_prefix = f"{pending.tag}\n"
@@ -294,6 +320,45 @@ class SecurityMiddleware:
         return {}
 
     # ------------------------------------------------------------------
+    # Pre-Write guard
+    # ------------------------------------------------------------------
+
+    async def pre_write_hook(
+        self, input_data: dict[str, Any], tool_use_id: str, context: Any
+    ) -> dict[str, Any]:
+        """Deny file-editing tools that target security material.
+
+        Covers signature sidecars (``.sig/``), the key store, and the policy
+        file ``locus-security.yaml``. Bash is not covered here: shell access
+        can always reach the filesystem, so deployments that need a hard
+        guarantee must not grant Bash.
+        """
+        tool_name: str = input_data.get("tool_name", "")
+        tool_input: dict = input_data.get("tool_input", {})
+        file_path_str = tool_input.get("file_path") or tool_input.get("notebook_path") or ""
+        if not file_path_str:
+            return {}
+        raw = Path(file_path_str)
+        palace_root = self._ctx.palace_root
+        resolved = (palace_root / raw).resolve() if not raw.is_absolute() else raw.resolve()
+        reason = protected_path_reason(resolved, palace_root, self._ctx.config.key_store_path)
+        if reason is None:
+            return {}
+        entry = AuditEntry(
+            event="pre_block",
+            tool_name=tool_name,
+            tool_use_id=tool_use_id,
+            source=file_path_str,
+            taint_level=TaintLevel.TAINTED.value,
+            boundary="memory_write",
+            blocked=True,
+            reason=reason,
+        )
+        self._ctx.audit_log.append(entry)
+        log.warning("blocked %s on %s: %s", tool_name, file_path_str, reason)
+        return self._deny(f"[SECURITY] {reason}")
+
+    # ------------------------------------------------------------------
     # Post-Write auto-signing hook
     # ------------------------------------------------------------------
 
@@ -302,18 +367,33 @@ class SecurityMiddleware:
     ) -> dict[str, Any]:
         """Auto-sign files after Write tool completes.
 
-        Signing is suppressed if any TAINTED content has been processed this session
-        to prevent taint laundering — an attacker injecting content that the agent
-        writes to disk and the system then marks [TRUSTED] via auto-signature.
+        Signing is suppressed once the session has processed any content that
+        is not operator-verified (unsigned reads, shell output, tool results) or
+        any TAINTED content. This prevents taint laundering: an attacker
+        injecting content that the agent writes to disk and the system then
+        marks [TRUSTED] via auto-signature. Session logs are never auto-signed.
         """
-        if not self._ctx.config.signing.auto_sign_writes:
+        signing = self._ctx.config.signing
+        if not (signing.enabled and signing.auto_sign_writes):
             return {}
 
-        if self._ctx.taint_tracker.session_tainted:
+        if self._ctx.taint_tracker.session_untrusted:
             log.warning(
-                "auto-sign suppressed for tool_use_id=%s: session has processed TAINTED content",
+                "auto-sign suppressed for tool_use_id=%s: session has processed "
+                "unverified content",
                 tool_use_id,
             )
+            self._ctx.audit_log.append(AuditEntry(
+                event="auto_sign_suppressed",
+                tool_name=input_data.get("tool_name", "Write"),
+                tool_use_id=tool_use_id,
+                source=str(input_data.get("tool_input", {}).get("file_path", "")),
+                taint_level=(TaintLevel.TAINTED if self._ctx.taint_tracker.session_tainted
+                             else TaintLevel.AUDITED).value,
+                boundary="memory_write",
+                blocked=False,
+                reason="session has processed unverified content",
+            ))
             return {}
 
         tool_input: dict = input_data.get("tool_input", {})
@@ -336,8 +416,10 @@ class SecurityMiddleware:
             if not file_path.exists():
                 return {}
 
-            # Skip .sig sidecar files themselves
-            if ".sig" in file_path.parts:
+            # Never sign sidecars, metrics, or session logs: session logs are
+            # agent-written episodic notes, not operator-signed truth.
+            rel_parts = file_path.relative_to(palace_root).parts
+            if any(part in _UNSIGNED_DIRS or part.startswith(".") for part in rel_parts[:-1]):
                 return {}
 
             from .signing import sign_file

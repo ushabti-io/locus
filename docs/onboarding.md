@@ -191,7 +191,7 @@ locus-mcp --palace ~/.locus --security
 **What changes with `--security`:**
 - Every memory file read is verified against its `.sig/` sidecar
 - Files without valid signatures are tagged `[DATA]` (or blocked, if `CRITICAL`)
-- Every Write auto-signs the new file
+- With `auto_sign_writes: true` (the template's setting), writes are auto-signed until the session reads unverified content; session logs never are
 - The system prompt gets a signed `SECURITY CONTEXT` block with session nonce
 - Session nonce detected in tool output triggers a hard stop
 

@@ -65,12 +65,14 @@ flowchart LR
 
 **Safety guards in `palace.py`:**
 - Path traversal rejected (`../` escapes palace root)
-- Write-blocked dirs: `sessions/`, `_metrics/`, `archived/`, `.sig/`, `.security/` — checked at every depth
+- Write-blocked dirs: `sessions/`, `_metrics/`, `archived/`, `.sig/`, `.security/` — checked at every depth; `locus-security.yaml` and the configured key store are write-blocked too
+- Read-blocked: `.security/` at any depth, `*.pem` and `*.key` files, and the key store; `memory_search` drops hits that resolve outside the palace through a symlink
 - Non-text extensions blocked (`.exe`, `.bin`, …)
 
 When started with `--security`, the MCP server adds a `_SecurityVerifier` layer
 between the tool handlers and the filesystem — signatures are checked on every
-file read and written on every file write. See [Security Architecture](security.md)
+file read and search hit, and, with `auto_sign_writes: true`, written on file
+writes until the server has served unverified content. See [Security Architecture](security.md)
 for the full protocol.
 
 ---
