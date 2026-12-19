@@ -119,7 +119,9 @@ def fix_root(root: Path, config: ConformConfig, git_dates: GitDates | None = Non
         updated = fix_text(doc, config, dates)
         if updated is None:
             continue
-        file.write_text(updated, encoding="utf-8")
+        # Bytes, not write_text(): no newline translation in either direction,
+        # so a CRLF file stays CRLF on every platform.
+        file.write_bytes(updated.encode("utf-8"))
         changed.append(file)
     return changed
 
