@@ -2,12 +2,19 @@
 
 One-sentence description of what this palace covers.
 
-## Rooms
+## Global Rooms
+
+Rooms shared across all projects.
 
 | Room | Description | Path |
 |---|---|---|
-| `toolchain` | Dev tools, languages, conventions | `global/toolchain/` |
-| `my-project` | Architecture, gotchas, key files | `projects/my-project/` |
+| `toolchain` | Languages, package managers, and development tool conventions. | `global/toolchain/` |
+
+## Project Rooms
+
+| Room | Description | Path |
+|---|---|---|
+| `my-project` | One-sentence description of what this project does. | `projects/my-project/` |
 
 ---
 _Last consolidated: YYYY-MM-DD_

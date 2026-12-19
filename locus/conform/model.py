@@ -133,9 +133,14 @@ class Doc:
 
 
 def load_doc(root: Path, file: Path) -> Doc:
-    """Read one file into a :class:`Doc`; unreadable bytes become an empty doc."""
+    """Read one file into a :class:`Doc`; unreadable bytes become an empty doc.
+
+    The bytes are decoded without newline translation.  ``read_text()`` would
+    turn every CRLF into LF, so ``--fix`` could neither see nor keep a CRLF
+    file's line endings and would rewrite every line of it.
+    """
     try:
-        text = file.read_text(encoding="utf-8")
+        text = file.read_bytes().decode("utf-8")
     except (OSError, UnicodeDecodeError):
         return Doc(root, file, "", {}, "", "unreadable")
     stripped = text.lstrip("﻿")

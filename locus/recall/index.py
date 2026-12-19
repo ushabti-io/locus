@@ -184,19 +184,29 @@ def extract_document(root: Path, file: Path, text: str, mtime: float) -> Documen
 
 
 def trust_tier(verified: Any) -> str:
-    """OKF trust tier from a ``verified`` list: who, if anyone, confirmed the file."""
-    if isinstance(verified, str):
-        entries: list[Any] = [verified] if verified else []
+    """OKF trust tier from ``verified``: who, if anyone, confirmed the file.
+
+    Accepts exactly the shapes ``locus lint`` accepts: a list of ``{by, at}``
+    mappings, or one bare mapping.  An entry that is not a mapping with a
+    ``by`` (a bare ``human:alice`` string, say) fails ``okf.verified-actor``
+    and confers no trust here either, so a file never ranks as reviewed on
+    the strength of a value its own lint run rejects.
+    """
+    if isinstance(verified, dict):
+        entries: list[Any] = [verified]
     elif isinstance(verified, list):
         entries = verified
     else:
         entries = []
-    if not entries:
+    actors = [
+        str(entry.get("by", "")).strip()
+        for entry in entries
+        if isinstance(entry, dict) and str(entry.get("by", "")).strip()
+    ]
+    if not actors:
         return "unverified"
-    for entry in entries:
-        actor = entry.get("by", "") if isinstance(entry, dict) else entry
-        if str(actor).startswith("human:"):
-            return "human-reviewed"
+    if any(actor.startswith("human:") for actor in actors):
+        return "human-reviewed"
     return "machine-confirmed"
 
 

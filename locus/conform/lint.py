@@ -60,16 +60,21 @@ _LIST_ITEM_RE = re.compile(r"^\s*[*+-]\s+(.*)$")
 _INDEX_ENTRY_RE = re.compile(r"^\s*\*\s+\[[^\]]*\]\([^)]+\)\s*(?:-\s+\S.*)?$")
 
 
-def lint_roots(roots: list[Path], config: ConformConfig) -> list[Violation]:
+def lint_roots(
+    roots: list[Path], config: ConformConfig, kind: str | None = None
+) -> list[Violation]:
     violations: list[Violation] = []
     for root in roots:
-        violations.extend(lint_root(root, config))
+        violations.extend(lint_root(root, config, kind))
     return violations
 
 
-def lint_root(root: Path, config: ConformConfig) -> list[Violation]:
-    """Every violation in one root, in walk order."""
-    kind = root_kind(root)
+def lint_root(root: Path, config: ConformConfig, kind: str | None = None) -> list[Violation]:
+    """Every violation in one root, in walk order.
+
+    ``kind`` overrides :func:`root_kind` detection, as ``--kind`` does.
+    """
+    kind = kind or root_kind(root)
     violations: list[Violation] = []
     for file in iter_markdown(root):
         violations.extend(lint_file(load_doc(root, file), config, kind))
@@ -106,7 +111,9 @@ def _lint_concept(doc: Doc, config: ConformConfig, kind: str) -> list[Violation]
     # its missing types are advisory rather than a CI failure.
     severity = "warning" if kind == "palace" else "error"
     inferred = config.type_for(doc.root, doc.file)
-    fix = f"add type: {inferred}" if inferred else None
+    # --fix only inserts an absent key; an empty ``type:`` is not fixable.
+    type_present = "type" in doc.frontmatter
+    fix = f"add type: {inferred}" if inferred and not type_present else None
 
     if doc.frontmatter_state == "unterminated":
         # Not fixable: inserting a closing marker would guess where the
@@ -136,6 +143,8 @@ def _lint_concept(doc: Doc, config: ConformConfig, kind: str) -> list[Violation]
             if nested
             else ""
         )
+        if type_present:
+            detail += "; type is present but empty, set it by hand"
         violations.append(
             Violation(
                 doc.file,
@@ -252,6 +261,16 @@ def _lint_archive_status(doc: Doc, config: ConformConfig) -> list[Violation]:
     status = text_of(doc.frontmatter.get("status")).lower()
     if status == "deprecated":
         return []
+    if "status" in doc.frontmatter and not status:
+        # Present but empty: --fix only inserts an absent key, so this one
+        # is reported without a fix rather than promised and then skipped.
+        return [
+            Violation(
+                doc.file,
+                "locus.archive-status",
+                "matches an archive glob but status is empty; set it to deprecated by hand",
+            )
+        ]
     if status:
         # An explicit status is the author's call; --fix never rewrites a key.
         return [
@@ -307,7 +326,8 @@ def _lint_okf_index(doc: Doc) -> list[Violation]:
                 Violation(
                     doc.file,
                     "okf.index-entry",
-                    f"line {number} is not '* [Title](path) - description': {line.strip()!r}",
+                    f"line {number} is not '* [Title](path)' with an optional "
+                    f"' - description': {line.strip()!r}",
                     "warning",
                 )
             )
