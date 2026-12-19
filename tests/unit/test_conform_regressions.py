@@ -6,10 +6,11 @@ Each class pins one bug: the test fails on the code before its fix.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
-from locus.conform import ConformConfig, fix_text, generate_root, lint_root, load_doc, write
+from locus.conform import ConformConfig, fix_text, generate_root, lint_root, load_doc
 from locus.conform.fix import GitDates, fix_root
 
 TYPE_MAP = ConformConfig(types={".": "Reference"})
@@ -148,7 +149,7 @@ class TestFlowMappingGenerated:
 class TestVerifiedShapesAgree:
     """lint and recall accept the same ``verified`` shapes."""
 
-    CASES = [
+    CASES: ClassVar[list[tuple[str, bool, str]]] = [
         # (verified block, lint passes, recall tier)
         ("verified:\n  - by: human:alice\n", True, "human-reviewed"),
         ("verified:\n  by: human:alice\n", True, "human-reviewed"),
