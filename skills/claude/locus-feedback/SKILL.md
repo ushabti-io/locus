@@ -54,10 +54,13 @@ Run from inside a palace directory.
 
 ### 3. Find the most recent metrics file
 
-List all `.json` files in `<palace_root>/_metrics/` sorted by modification time
-(most recent first). Use the first result.
+List the run-metrics files in `<palace_root>/_metrics/`: files named
+`YYYY-MM-DDTHHMMSSZ.json` (UTC, no colons, e.g. `2026-03-02T143012Z.json`),
+the name the Agent SDK writes. Ignore every other file there, in particular
+`audit-*.json` health reports and `_last-audit.txt`. The names sort
+chronologically, so take the last one in name order.
 
-If `_metrics/` is empty or missing:
+If no run-metrics file is found (or `_metrics/` is missing):
 ```
 Error: no metrics files found in <palace_root>/_metrics/.
 Run a locus query first to generate a metrics file.

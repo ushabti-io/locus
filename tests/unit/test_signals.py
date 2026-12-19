@@ -183,3 +183,60 @@ class TestFormatNote:
         note = format_inferred_note(result, long)
         assert "…" in note
         assert len(note) < len(long) + 50
+
+
+# ---------------------------------------------------------------------------
+# Spec conformance regressions (spec/inferred-feedback.md)
+# ---------------------------------------------------------------------------
+
+class TestSpecConformance:
+    @pytest.mark.parametrize("text,conf", [
+        ("incomplete", 0.8),
+        ("that's incomplete", 0.6),
+        ("that's not what i meant", 0.6),
+        ("not what I meant", 0.6),
+    ])
+    def test_spec_partial_patterns_match(self, text, conf):
+        result = classify_message(text)
+        assert result is not None
+        assert result.quality == "partial"
+        assert result.confidence == conf
+
+    @pytest.mark.parametrize("text", [
+        "see /etc/hosts, that is wrong",
+        "that's wrong, look at ~/palace/INDEX.md",
+        "incorrect, check src/config/settings.py",
+        "that's wrong, it's in C:\\palace\\notes.md",
+    ])
+    def test_any_file_path_is_guarded(self, text):
+        assert classify_message(text) is None
+
+    def test_exact_means_whole_message(self):
+        # A pattern at the start of a longer message is a substring match (0.6).
+        assert classify_message("that's wrong, the port is 8080").confidence == 0.6
+        assert classify_message("try again with the staging cluster").confidence == 0.6
+
+    def test_trailing_punctuation_still_exact(self):
+        assert classify_message("That's wrong.").confidence == 1.0
+        assert classify_message("Not quite!").confidence == 0.8
+
+    def test_prefix_anchors_count_as_exact(self):
+        assert classify_message("no, that's not the port").confidence == 1.0
+        assert classify_message("actually, it moved to v2").confidence == 0.8
+
+    @pytest.mark.parametrize("text", [
+        "that's not incorrect at all",
+        "I don't think that's wrong",
+        "nothing incorrect there",
+        "no, that's right",
+    ])
+    def test_negation_is_not_a_signal(self, text):
+        assert classify_message(text) is None
+
+    def test_curly_apostrophe(self):
+        result = classify_message("that\u2019s wrong")
+        assert result is not None and result.confidence == 1.0
+
+    def test_note_format(self):
+        note = format_inferred_note(SignalResult("fail", 1.0, "that's wrong"), "that's wrong")
+        assert note == 'inferred (confidence: 1.0) — "that\'s wrong"'
