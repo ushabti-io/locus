@@ -375,16 +375,25 @@ See [`docs/security.md`](docs/security.md) for the full protocol, configuration 
 
 ## Benchmarks
 
-Palace navigation loads **52% fewer context lines** than flat memory for specific queries,
-while maintaining full recall. Session-only queries (recent work not yet consolidated)
-are accessible only via the palace.
+On the small fixture in `tests/fixtures/` (a 184-line flat `MEMORY.md` against a
+five-file palace), scripted palace navigation returned **52.7% fewer lines** (58.9%
+fewer characters) than loading the flat file, averaged over nine questions, at the
+cost of 1.2 more tool calls per question. For the seven single-fact questions the
+saving was 54.6%. The one question the flat file missed is about a session log
+that the flat fixture leaves out by design.
 
 ```
-Palace: 822 lines / 9 queries found   avg  91 lines/query · 3.2 calls
-Flat:  1719 lines / 8 queries found   avg 191 lines/query · 2.0 calls
+Palace:  813 lines / 9 of 9 answers in context   avg  90.3 lines · 3.2 calls
+Flat:   1719 lines / 8 of 9 answers in context   avg 191.0 lines · 2.0 calls
 ```
 
-See [`docs/benchmarks.md`](docs/benchmarks.md) for charts and full methodology.
+The navigation paths are scripted with knowledge of where each answer is, each
+question is measured as a fresh context, and over one session that asks all nine
+the palace would load more than the flat file. Read
+[what this does and doesn't show](docs/benchmarks.md#what-this-does-and-doesnt-show)
+before quoting these numbers; [`docs/benchmarks.md`](docs/benchmarks.md) also has
+the search-first comparison, MCP latency with and without `--security`, and the
+environment each run used.
 
 ---
 

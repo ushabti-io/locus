@@ -66,6 +66,19 @@ inferred feedback:
 - `docs`: the locus skill gains Step 10, which reads `_metrics/_last-audit.txt` and suggests `/locus-audit` per the spec's trigger conditions; before, the audit specs and skill said this happened but nothing did it. The skill no longer claims the metrics collector reads its `Locus: recalled ...` line. The locus-feedback skill picks the latest `YYYY-MM-DDTHHMMSSZ.json` run file, never `audit-*.json`.
 - `docs`: `spec/metrics-schema.md` health thresholds describe what the code implements (the pass-rate-drop check is not implemented; depth > 5 applies to Type B, C and D). `spec/audit-algorithm.md` says unstructured directories are those containing `.md` files. `docs/architecture.md` uses "> 5 logs" like the rest of the docs, and `docs/onboarding.md` calls `locus-consolidate` a skill, not a command.
 
+### Benchmarks: corrected numbers, reproducible runs
+
+Fixes from the December 2026 claims review of `docs/benchmarks.md`, the README
+benchmark section and the charts:
+
+- `fix(bench)`: `bench-mcp.py` wrote into `tests/fixtures/palace/scratch` and then deleted it, and `--security` crashed on a clean checkout (no `locus-security.yaml`). It now serves a temporary copy, and `--security` writes a config, a keypair and signatures into that copy and checks for `[TRUSTED]` tags before timing. It runs one warm-up pass and `--repeat N` timed passes (default 5), reports the mean of per-case medians plus median, p95 and max, records OS, Python, SQLite, FTS5 and CPU in the JSON, and exits 1 on any failure. The unused `expect_hit_count` field is gone.
+- `feat(bench)`: `bench-compare.py` adds search-first arms (`memory_search` with the question, then read the top hit) for both fixtures, counts characters as well as lines, and writes a per-kind summary and the environment into its JSON.
+- `fix(bench)`: `generate-charts.py` drew hard-coded v0.7.1-era numbers when run with no arguments, so the committed charts disagreed with the text, and `--out-dir` outside the repo crashed. It now reads only `docs/bench/` files (or the ones passed in), and all three charts are regenerated.
+- `docs`: `docs/benchmarks.md` rewritten from new runs (`docs/bench/compare-v0.11.0-dev.json`, `v0.11.0-dev-base.json`, `v0.11.0-dev-security.json`, `docs/bench/repeats/`), with the host recorded and a "What this does and doesn't show" section. Corrections: the palace total is 813 lines, not 822 (avg 90.3, 52.7% fewer lines than flat over all nine questions; the README had called that the figure for specific queries, which is 54.6%); search runs on in-process SQLite FTS5, not an `rg` subprocess, so the "7x faster than search" and ripgrep explanations are gone; the security-overhead explanations (batch "2–3 files per case", search "tagging cost") did not match the code and are replaced by what the measurements show; only `bench-compare.py` has a flat baseline.
+- `docs`: `v0.7.1.json` is marked reconstructed (it was typed in from the old fallback numbers) and `v0.9.0-security.json` gets its missing `version` key.
+- `docs`: `tests/results/2026-03-02.md` (the v0.2.0 manual run) divided 16 queries by 15. Recomputed from its own per-query results: palace 14/16 pass (87.5%), 0 fail; flat 12/16 pass (75%), 3/16 fail (A1, C1, C2); palace averages 3.0 files and 131.6 lines (−28%). `tests/run-benchmark.md` now says 16 queries in four types and names `tests/fixtures/flat-palace`.
+- `docs`: the `locus-release` skill expected 40 bench-mcp cases (there are 45) and read `r["palace"]["pass_rate"]`, which `bench-compare.py` never wrote; it now checks the real JSON fields and names all three charts. CONTRIBUTING's chart filenames, JSON schema and expected results are corrected.
+
 ### `locus lint` and `locus index`: OKF conformance and generated indexes
 
 Two commands that make an OKF bundle, a palace, or a Claude Code memory
@@ -856,6 +869,8 @@ First pytest infrastructure: `tests/unit/test_metrics.py` (33 tests).
 - Python Agent SDK: `locus.agent` package, `locus` CLI, metrics collector
 - Benchmark: 15-query palace vs flat fixture; palace 87% pass / 0% fail,
   flat 73% pass / 13% fail
+  (Correction, 2026-12-19: the run had 16 queries; recomputed, palace 87.5% pass / 0% fail,
+  flat 75% pass / 19% fail. See `tests/results/2026-03-02.md`.)
 
 ---
 

@@ -71,11 +71,11 @@ uv run pytest tests/unit/ -v
 
 # MCP integration benchmark — smoke-test the live server
 uv run scripts/bench-mcp.py
-# Expected: 45/45 pass, avg ~5ms
+# Expected: 45/45 pass; latency depends on the host (see docs/benchmarks.md)
 
-# Palace vs flat recall comparison
+# Palace vs flat context-load comparison
 uv run scripts/bench-compare.py
-# Expected: palace −52% lines, flat misses Type C (session-only) queries
+# Expected: palace 813 lines vs flat 1719 over 9 questions; flat misses session-n8n
 ```
 
 ---
@@ -234,32 +234,36 @@ uv run pytest tests/unit/test_mcp.py -v
 
 ## 7. Benchmarks
 
-Three benchmark scripts serve different purposes. Run them before and after any change that
-could affect performance or recall accuracy.
+Two benchmark scripts and a chart generator. Run the benchmarks before and after any change
+that could affect latency or what the tools return. Both copy the fixtures to a temporary
+directory, so they never write into `tests/fixtures/`.
 
 ### MCP integration benchmark
 
 ```sh
-uv run scripts/bench-mcp.py
+uv run scripts/bench-mcp.py               # 1 warm-up + 5 timed passes
+uv run scripts/bench-mcp.py --security    # signs the temp copy itself; no setup needed
 # 45 cases: memory_list, memory_read, memory_write, memory_search, memory_batch
-# Expected: 45/45 pass, avg ~5ms, p95 ~15ms
+# Expected: 45/45 pass. Latency depends on the host; compare runs on one machine only.
 
 # Save results for a new version
-uv run scripts/bench-mcp.py --version 0.9.0
-# Writes to docs/bench/v0.9.0.json
+uv run scripts/bench-mcp.py --repeat 10 --version 0.11.0-base
+uv run scripts/bench-mcp.py --repeat 10 --security --version 0.11.0-security
+# Writes docs/bench/v0.11.0-base.json and docs/bench/v0.11.0-security.json
 ```
 
-The benchmark spins up a real `locus-mcp` subprocess against `tests/fixtures/palace/`.
+The benchmark spins up a real `locus-mcp` subprocess against a temporary copy of
+`tests/fixtures/palace/`.
 FastMCP guard errors come back as `isError=True` tool results, **not** Python exceptions —
 check `resp.isError`, never `try/except` around tool calls.
 
 ### Palace vs flat recall comparison
 
 ```sh
-uv run scripts/bench-compare.py
-# 9 scenarios: Type A (specific), Type B (broad), Type C (session-only)
-# Palace should load ~52% fewer lines and maintain full recall
-# Flat baseline has no session logs structurally — Type C always fails
+uv run scripts/bench-compare.py --json-out docs/bench/compare-v0.11.0.json
+# 9 scenarios: 7 specific, 1 session (session-n8n), 1 broad (broad-infra)
+# Arms: palace and flat scripted paths, plus search-then-read-top-hit for each
+# The flat fixture leaves the session log out, so flat misses session-n8n
 ```
 
 Fixtures:
@@ -270,9 +274,9 @@ Fixtures:
 
 ```sh
 uv run scripts/generate-charts.py
-# Reads docs/bench/*.json automatically
-# Writes docs/img/latency-by-category.svg, docs/img/latency-comparison.svg,
-#         docs/img/latency-trend.svg
+# Reads the newest docs/bench/compare-*.json and v*.json files
+# Writes docs/img/lines-comparison.svg, docs/img/latency-by-category.svg,
+#        docs/img/latency-trend.svg
 ```
 
 Run this after saving new benchmark results. The generated SVGs are committed and
@@ -280,28 +284,26 @@ referenced from `docs/benchmarks.md`.
 
 ### Benchmark data format
 
-Each `docs/bench/vX.Y.Z.json` follows this schema:
+Each `docs/bench/vX.Y.Z.json` written by `bench-mcp.py` has this shape (abridged, values from `v0.11.0-dev-base.json`):
 
 ```json
 {
-  "version": "0.9.0",
-  "timestamp": "2026-03-11T...",
-  "results": [
-    {
-      "name": "memory_read_index",
-      "category": "read",
-      "passed": true,
-      "latency_ms": 4.2
-    }
-  ],
-  "summary": {
-    "total": 45,
-    "passed": 45,
-    "avg_ms": 4.9,
-    "p95_ms": 10.3
-  }
+  "version": "0.11.0-dev-base",
+  "timestamp": "2026-12-19T...",
+  "method": {"warmup_passes": 1, "timed_passes": 10, "avg_ms": "..."},
+  "environment": {"os": "...", "python": "3.13.18", "sqlite": "3.53.1", "fts5": true,
+                  "cpu": "...", "git_commit": "..."},
+  "security": false,
+  "overall": {"passed": 45, "total": 45, "avg_ms": 2.87, "median_ms": 2.66,
+              "p95_ms": 7.02, "max_ms": 10.67},
+  "categories": {"search": {"passed": 8, "total": 8, "avg_ms": 4.46, "...": "..."}},
+  "cases": {"search-k3s": {"category": "search", "passed": true, "median_ms": 6.4}}
 }
 ```
+
+Runs before v0.11.0 have only `timestamp`, `overall` and `categories`.
+`bench-compare.py --json-out` writes `summary` (totals per arm and per question kind)
+and `scenarios` (per-question lines, chars, calls and found for each arm).
 
 When adding a new benchmark case, add it to `scripts/bench-mcp.py` and document
 the expected result range in `docs/benchmarks.md`.
@@ -341,8 +343,10 @@ Before tagging a release:
 4. `README.md` — update roadmap table
 5. `docs/benchmarks.md` — add benchmark results if performance-relevant
 6. Run `uv run pytest tests/unit/` — all tests pass
-7. Run `uv run scripts/bench-mcp.py --version X.Y.Z` — save benchmark JSON
-8. Run `uv run scripts/generate-charts.py` — regenerate SVGs if benchmark changed
+7. Run `uv run scripts/bench-mcp.py --repeat 10 --version X.Y.Z-base` and the same with
+   `--security --version X.Y.Z-security`, plus
+   `uv run scripts/bench-compare.py --json-out docs/bench/compare-vX.Y.Z.json`
+8. Run `uv run scripts/generate-charts.py` — regenerate the three SVGs from those files
 9. Open a PR — do not push directly to `main`
 10. After merge: `git checkout main && git reset --hard origin/main`
 11. Tag: `git tag vX.Y.Z && git push origin vX.Y.Z`

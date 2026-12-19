@@ -1,11 +1,24 @@
 """
-bench-mcp.py — Live integration benchmark for locus-mcp server.
+bench-mcp.py — Latency and correctness smoke test for the locus-mcp server.
 
-Spawns the MCP server via stdio and runs structured test cases across
-all five tools. Measures latency, correctness, safety, and search precision.
+Spawns the MCP server over stdio and runs 45 fixed cases across all five tools
+(memory_list, memory_read, memory_write, memory_search, memory_batch): expected
+content, blocked writes and traversals, write/read round-trips. This is not a
+palace-vs-flat comparison (that is bench-compare.py); it checks that the tools
+answer correctly and records how long each round trip takes.
+
+The palace is always copied into a temporary directory first, so the fixture in
+tests/fixtures/palace is never written to. With --security the temporary copy
+gets a fresh locus-security.yaml, an Ed25519 keypair and signatures for every
+file before the server starts.
+
+Each run does one untimed warm-up pass (it also builds the recall index), then
+--repeat timed passes against the same server. Per case, the median over the
+passes is kept; category and overall ``avg_ms`` are the mean of those per-case
+medians, and ``p95_ms``/``max_ms`` are taken over every timed call.
 
 Usage:
-    uv run scripts/bench-mcp.py [--palace PATH] [--debug]
+    uv run scripts/bench-mcp.py [--palace PATH] [--repeat N] [--security] [--debug]
     uv run scripts/bench-mcp.py --version 0.8.0   # saves to docs/bench/v0.8.0.json
 """
 
@@ -13,12 +26,16 @@ import argparse
 import asyncio
 import datetime
 import json
+import shutil
+import statistics
 import time
-from dataclasses import dataclass, field
+from collections import defaultdict
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
-from mcp import ClientSession, StdioServerParameters
+from bench_common import environment, isolated_copy, server_params, setup_security
+from mcp import ClientSession
 from mcp.client.stdio import stdio_client
 
 PALACE = Path(__file__).parent.parent / "tests" / "fixtures" / "palace"
@@ -32,13 +49,12 @@ PALACE = Path(__file__).parent.parent / "tests" / "fixtures" / "palace"
 class Case:
     """A single MCP tool invocation with expected outcome."""
     id: str
-    tool: str                          # memory_list | memory_read | memory_write | memory_search
+    tool: str                          # memory_list | memory_read | memory_write | memory_search | memory_batch
     args: dict[str, Any]
     # Scoring: provide ONE of these
     expect_contains: str | None = None  # result must contain this string
     expect_blocked: bool = False        # expect an MCP error (safety guard)
     expect_lines: int | None = None     # write: result must report this many lines
-    expect_hit_count: int | None = None # search: must return exactly N match blocks
     category: str = "general"          # used for per-category stats
 
 
@@ -190,7 +206,7 @@ CASES: list[Case] = [
 
 
 # ---------------------------------------------------------------------------
-# Harness (do not modify below this line)
+# Harness
 # ---------------------------------------------------------------------------
 
 @dataclass
@@ -220,16 +236,12 @@ async def run_case(session: ClientSession, case: Case) -> Result:
             passed = case.expect_contains in text
         elif case.expect_lines is not None:
             passed = f"{case.expect_lines} lines" in text
-        elif case.expect_hit_count is not None:
-            # Count "--" separators in rg output as hit blocks
-            hit_blocks = text.count("\n--\n") + (1 if text.strip() else 0)
-            passed = hit_blocks == case.expect_hit_count
         else:
             passed = True
 
         return Result(case, passed=passed, latency_ms=elapsed, actual=text[:200])
 
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - any client-side failure is a failed case
         elapsed = (time.perf_counter() - t0) * 1000
         is_mcp_error = "not permitted" in str(e) or "traversal" in str(e).lower() or "blocked" in str(e).lower()
         if case.expect_blocked and is_mcp_error:
@@ -237,65 +249,109 @@ async def run_case(session: ClientSession, case: Case) -> Result:
         return Result(case, passed=False, latency_ms=elapsed, error=str(e))
 
 
-def print_report(results: list[Result]) -> None:
-    from collections import defaultdict
-    cats: dict[str, list[Result]] = defaultdict(list)
-    for r in results:
-        cats[r.case.category].append(r)
+async def run_pass(session: ClientSession, palace: Path) -> list[Result]:
+    results = [await run_case(session, case) for case in CASES]
+    # Each pass starts from the same state: drop everything the write cases made.
+    scratch = palace / "scratch"
+    if scratch.exists():
+        shutil.rmtree(scratch)
+    return results
 
+
+def _p95(values: list[float]) -> float:
+    ordered = sorted(values)
+    return ordered[min(len(ordered) - 1, int(0.95 * len(ordered)))]
+
+
+@dataclass
+class CaseStats:
+    case: Case
+    passed: bool            # passed in every timed pass
+    median_ms: float
+    samples: list[float]
+    failure: Result | None  # first failing result, if any
+
+
+def summarise(passes: list[list[Result]]) -> list[CaseStats]:
+    stats = []
+    for i, case in enumerate(CASES):
+        results = [p[i] for p in passes]
+        failure = next((r for r in results if not r.passed), None)
+        samples = [r.latency_ms for r in results]
+        stats.append(CaseStats(case, failure is None, statistics.median(samples), samples, failure))
+    return stats
+
+
+def _block(stats: list[CaseStats]) -> dict:
+    samples = [x for s in stats for x in s.samples]
+    return {
+        "passed": sum(1 for s in stats if s.passed),
+        "total": len(stats),
+        "avg_ms": round(statistics.mean(s.median_ms for s in stats), 2),
+        "median_ms": round(statistics.median(samples), 2),
+        "p95_ms": round(_p95(samples), 2),
+        "max_ms": round(max(samples), 2),
+    }
+
+
+def _by_category(stats: list[CaseStats]) -> dict[str, list[CaseStats]]:
+    cats: dict[str, list[CaseStats]] = defaultdict(list)
+    for s in stats:
+        cats[s.case.category].append(s)
+    return dict(sorted(cats.items()))
+
+
+def print_report(stats: list[CaseStats], repeat: int) -> None:
+    overall = _block(stats)
     print("\n" + "=" * 60)
     print("  LOCUS MCP BENCHMARK REPORT")
     print("=" * 60)
-
-    all_latencies = [r.latency_ms for r in results]
-    passed = sum(1 for r in results if r.passed)
-
-    print(f"\nOverall: {passed}/{len(results)} passed "
-          f"({100*passed//len(results)}%)")
-    print(f"Latency: avg={sum(all_latencies)/len(all_latencies):.1f}ms  "
-          f"p95={sorted(all_latencies)[int(0.95*len(all_latencies))]:.1f}ms  "
-          f"max={max(all_latencies):.1f}ms")
+    print(f"\nOverall: {overall['passed']}/{overall['total']} passed in all {repeat} timed passes")
+    print(f"Latency: avg={overall['avg_ms']:.2f}ms (mean of per-case medians)  "
+          f"median={overall['median_ms']:.2f}ms  p95={overall['p95_ms']:.2f}ms  "
+          f"max={overall['max_ms']:.2f}ms  over {repeat * len(stats)} calls")
 
     print("\nBy category:")
-    for cat, rs in sorted(cats.items()):
-        p = sum(1 for r in rs if r.passed)
-        lats = [r.latency_ms for r in rs]
-        print(f"  {cat:<14} {p}/{len(rs)}  avg {sum(lats)/len(lats):.1f}ms")
+    for cat, rs in _by_category(stats).items():
+        b = _block(rs)
+        print(f"  {cat:<12} {b['passed']}/{b['total']}  avg {b['avg_ms']:.2f}ms  "
+              f"p95 {b['p95_ms']:.2f}ms")
 
-    failures = [r for r in results if not r.passed]
+    failures = [s for s in stats if not s.passed]
     if failures:
         print(f"\nFailures ({len(failures)}):")
-        for r in failures:
-            print(f"  [{r.case.id}] {r.error or ''}")
+        for s in failures:
+            r = s.failure
+            print(f"  [{s.case.id}] {r.error or ''}")
             if r.actual:
                 print(f"    got: {r.actual[:100]!r}")
-
     print()
 
 
-def build_report(results: list[Result], version: str | None = None) -> dict:
-    from collections import defaultdict
-    cats: dict[str, list[Result]] = defaultdict(list)
-    for r in results:
-        cats[r.case.category].append(r)
-    all_lats = sorted(r.latency_ms for r in results)
-    passed = sum(1 for r in results if r.passed)
+def build_report(stats: list[CaseStats], repeat: int, pass_avgs: list[float],
+                 version: str | None, security: bool) -> dict:
     report: dict = {
-        "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-        "overall": {
-            "passed": passed,
-            "total": len(results),
-            "avg_ms": round(sum(all_lats) / len(all_lats), 1),
-            "p95_ms": round(all_lats[int(0.95 * len(all_lats))], 1),
-            "max_ms": round(max(all_lats), 1),
+        "timestamp": datetime.datetime.now(datetime.UTC).isoformat(),
+        "method": {
+            "warmup_passes": 1,
+            "timed_passes": repeat,
+            "avg_ms": "mean over cases of each case's median latency across timed passes",
+            "median_ms": "median of every timed call",
+            "p95_ms": "95th percentile (nearest rank) of every timed call",
+            "max_ms": "slowest timed call",
         },
-        "categories": {
-            cat: {
-                "passed": sum(1 for r in rs if r.passed),
-                "total": len(rs),
-                "avg_ms": round(sum(r.latency_ms for r in rs) / len(rs), 1),
+        "environment": environment(),
+        "security": security,
+        "overall": _block(stats),
+        "pass_avg_ms": [round(x, 2) for x in pass_avgs],
+        "categories": {cat: _block(rs) for cat, rs in _by_category(stats).items()},
+        "cases": {
+            s.case.id: {
+                "category": s.case.category,
+                "passed": s.passed,
+                "median_ms": round(s.median_ms, 2),
             }
-            for cat, rs in sorted(cats.items())
+            for s in stats
         },
     }
     if version:
@@ -303,48 +359,51 @@ def build_report(results: list[Result], version: str | None = None) -> dict:
     return report
 
 
-async def run(palace: Path, debug: bool, json_out: Path | None = None,
-              version: str | None = None, security: bool = False) -> None:
-    srv_args = ["run", "-m", "locus.mcp.main", "--palace", str(palace)]
-    if security:
-        srv_args.append("--security")
-    params = StdioServerParameters(
-        command="uv",
-        args=srv_args,
-        env=None,
-    )
-
-    async with stdio_client(params) as (read, write):
-        async with ClientSession(read, write) as session:
+async def run(source: Path, debug: bool, repeat: int, json_out: Path | None = None,
+              version: str | None = None, security: bool = False) -> int:
+    with isolated_copy(source) as (tmp, (palace,)):
+        if security:
+            setup_security(palace)
+        print(f"Serving a temporary copy of {source} from {palace}"
+              + (" with --security" if security else ""))
+        params = server_params(palace, tmp / "cache", security)
+        async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
             await session.initialize()
 
-            results: list[Result] = []
-            for case in CASES:
-                r = await run_case(session, case)
-                status = "PASS" if r.passed else "FAIL"
-                if debug or not r.passed:
-                    print(f"  {status} [{case.id}] {r.latency_ms:.1f}ms")
-                    if not r.passed:
-                        print(f"       {r.error or r.actual!r}")
-                else:
-                    print(f"  {status} [{case.id}]")
-                results.append(r)
+            if security:
+                # Make sure the server really verifies signatures; a run that
+                # silently fell back to plain reads would measure nothing.
+                probe = await session.call_tool("memory_read", {"path": "INDEX.md"})
+                probe_text = probe.content[0].text if probe.content else ""
+                if "[TRUSTED]" not in probe_text:
+                    raise SystemExit("--security: memory_read(INDEX.md) was not tagged "
+                                     f"[TRUSTED]; got {probe_text[:120]!r}")
 
-            print_report(results)
+            await run_pass(session, palace)   # warm-up: imports, recall index build
+            passes: list[list[Result]] = []
+            for n in range(repeat):
+                results = await run_pass(session, palace)
+                passes.append(results)
+                failed = [r for r in results if not r.passed]
+                print(f"  pass {n + 1}/{repeat}: {len(results) - len(failed)}/{len(results)} "
+                      f"passed, avg {statistics.mean(r.latency_ms for r in results):.2f}ms")
+                for r in failed:
+                    print(f"    FAIL [{r.case.id}] {r.error or r.actual!r}")
 
-            if json_out:
-                json_out.parent.mkdir(parents=True, exist_ok=True)
-                report = build_report(results, version)
-                if security:
-                    report["security"] = True
-                json_out.write_text(json.dumps(report, indent=2))
-                print(f"Results written to {json_out}")
+    stats = summarise(passes)
+    if debug:
+        for s in stats:
+            print(f"  {s.case.id:<24} median {s.median_ms:.2f}ms")
+    print_report(stats, repeat)
 
-            # Cleanup scratch
-            import shutil
-            scratch = palace / "scratch"
-            if scratch.exists():
-                shutil.rmtree(scratch)
+    if json_out:
+        json_out.parent.mkdir(parents=True, exist_ok=True)
+        pass_avgs = [statistics.mean(r.latency_ms for r in p) for p in passes]
+        report = build_report(stats, repeat, pass_avgs, version, security)
+        json_out.write_text(json.dumps(report, indent=2) + "\n")
+        print(f"Results written to {json_out}")
+
+    return 0 if all(s.passed for s in stats) else 1
 
 
 BENCH_DIR = Path(__file__).parent.parent / "docs" / "bench"
@@ -352,15 +411,22 @@ BENCH_DIR = Path(__file__).parent.parent / "docs" / "bench"
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--palace", default=str(PALACE))
+    parser.add_argument("--palace", default=str(PALACE),
+                        help="Palace to copy and serve (default: tests/fixtures/palace). "
+                             "The cases assume the fixture's content.")
     parser.add_argument("--debug", action="store_true")
+    parser.add_argument("--repeat", type=int, default=5, metavar="N",
+                        help="Timed passes after one warm-up pass (default: 5)")
     parser.add_argument("--security", action="store_true",
-                        help="Start the MCP server with --security (requires locus-security.yaml + keys)")
+                        help="Sign the temporary copy (config, keys, signatures) and start "
+                             "the MCP server with --security")
     parser.add_argument("--version", metavar="X.Y.Z",
                         help="Tag results with this version and save to docs/bench/vX.Y.Z.json")
     parser.add_argument("--json-out", metavar="PATH",
                         help="Write results JSON to this path (overrides --version default)")
     args = parser.parse_args()
+    if args.repeat < 1:
+        parser.error("--repeat must be at least 1")
 
     json_out: Path | None = None
     if args.json_out:
@@ -368,7 +434,8 @@ def main() -> None:
     elif args.version:
         json_out = BENCH_DIR / f"v{args.version}.json"
 
-    asyncio.run(run(Path(args.palace), args.debug, json_out, args.version, args.security))
+    raise SystemExit(asyncio.run(run(Path(args.palace), args.debug, args.repeat, json_out,
+                                     args.version, args.security)))
 
 
 if __name__ == "__main__":
