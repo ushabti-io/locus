@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/header-dark.png">
+  <img alt="locus: hierarchical Markdown memory for AI agents, served over MCP. An Ushabti tool." src="docs/brand/header-light.png" width="100%">
+</picture>
+
 # Locus
 
 <!-- mcp-name: io.github.ushabti-io/locus -->
