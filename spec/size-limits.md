@@ -66,4 +66,5 @@ Buffer:                  20 lines
 
 If the palace grows beyond this budget, introduce sub-indices:
 `global/INDEX.md` and `projects/<name>/INDEX.md`, with the root
-`INDEX.md` pointing to them.
+`INDEX.md` pointing to them. `locus index` does not generate a sub-indexed
+palace and refuses to overwrite one, so these files are maintained by hand.

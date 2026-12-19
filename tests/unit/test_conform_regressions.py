@@ -170,3 +170,101 @@ class TestVerifiedShapesAgree:
         lint_rules = rules(lint_root(tmp_path, ConformConfig()))
         assert ("okf.verified-actor" not in lint_rules) is lint_ok
         assert extract_document(tmp_path, note, text, 0.0).tier == tier
+
+
+def _palace(tmp_path: Path) -> Path:
+    root = tmp_path / "palace"
+    (root / "global" / "toolchain").mkdir(parents=True)
+    (root / "projects" / "app").mkdir(parents=True)
+    (root / "global" / "toolchain" / "toolchain.md").write_text("# Toolchain\n\nTools.\n")
+    (root / "projects" / "app" / "app.md").write_text("# App\n\nThe app.\n")
+    return root
+
+
+class TestSubIndexedPalace:
+    def test_index_refuses_and_leaves_root_untouched(self, tmp_path: Path, capsys) -> None:
+        from locus.conform.main import index_main
+
+        root = _palace(tmp_path)
+        pointer = (
+            "# Palace\n\nScope.\n\n| Index | Path |\n|---|---|\n"
+            "| Global | `global/INDEX.md` |\n"
+        )
+        (root / "INDEX.md").write_text(pointer)
+        (root / "global" / "INDEX.md").write_text("# Global\n")
+
+        assert index_main(["--root", str(root)]) == 1
+        assert "sub-indices" in capsys.readouterr().err
+        assert (root / "INDEX.md").read_text() == pointer
+        assert index_main(["--root", str(root), "--check"]) == 1
+
+    def test_project_sub_index_is_detected(self, tmp_path: Path) -> None:
+        from locus.conform.generate import IndexError_
+
+        root = _palace(tmp_path)
+        (root / "INDEX.md").write_text("# Palace\n")
+        (root / "projects" / "app" / "INDEX.md").write_text("# App rooms\n")
+        with pytest.raises(IndexError_, match="projects/app/INDEX.md"):
+            generate_root(root)
+
+    def test_okf_index_in_a_room_is_not_a_sub_index(self, tmp_path: Path) -> None:
+        from locus.conform.generate import palace_sub_indices
+
+        root = _palace(tmp_path)
+        (root / "global" / "index.md").write_text("# Global\n")
+        assert palace_sub_indices(root) == []
+
+
+class TestRoomDescriptions:
+    def test_frontmatter_description_is_used_whole(self, tmp_path: Path) -> None:
+        from locus.conform.generate import render_palace_index
+
+        root = _palace(tmp_path)
+        long = (
+            "Node IPs. K3s versions | ports, and every deployed service endpoint "
+            "across the cluster, listed with the namespace that owns it and the "
+            "date it was last checked."
+        )
+        (root / "global" / "toolchain" / "toolchain.md").write_text(
+            f"---\ndescription: {long}\n---\n# Toolchain\n\nOther text.\n"
+        )
+        row = next(
+            line
+            for line in render_palace_index(root).splitlines()
+            if line.startswith("| `toolchain`")
+        )
+        assert row == f"| `toolchain` | {long.replace('|', chr(92) + '|')} | `global/toolchain/` |"
+
+    @pytest.mark.parametrize(
+        ("paragraph", "expected"),
+        [
+            ("Build tools, e.g. uv and ruff. Also more.", "Build tools, e.g. uv and ruff."),
+            ("Config, i.e. the toml files. More.", "Config, i.e. the toml files."),
+            ("Logs, caches, etc. live here. More.", "Logs, caches, etc. live here."),
+            ("Postgres vs. SQLite trade-offs. More.", "Postgres vs. SQLite trade-offs."),
+        ],
+    )
+    def test_first_sentence_skips_abbreviations(
+        self, tmp_path: Path, paragraph: str, expected: str
+    ) -> None:
+        from locus.conform.generate import render_palace_index
+
+        root = _palace(tmp_path)
+        (root / "global" / "toolchain" / "toolchain.md").write_text(
+            f"# Toolchain\n\n{paragraph}\n"
+        )
+        assert f"| `toolchain` | {expected} |" in render_palace_index(root)
+
+
+class TestPalaceIndexReadIsCaseExact:
+    def test_existing_index_is_read_through_has_file(self, tmp_path: Path, monkeypatch) -> None:
+        # Stand-in for a case-insensitive filesystem where root/"INDEX.md"
+        # would open an OKF index.md: if has_file says no, nothing is read.
+        from locus.conform import generate
+
+        root = _palace(tmp_path)
+        (root / "INDEX.md").write_text("# Borrowed Title\n\nBorrowed scope.\n")
+        monkeypatch.setattr(generate, "has_file", lambda directory, name: False)
+        content = generate.render_palace_index(root)
+        assert "Borrowed" not in content
+        assert content.startswith("# Palace\n")

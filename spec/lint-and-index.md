@@ -195,8 +195,11 @@ The routing table from [`index-format.md`](index-format.md), one row per
 level-one room under `global/` and `projects/`, inside the 50-line budget.
 
 Room descriptions come from the room main file: its frontmatter `description`,
-else the first sentence of its opening paragraph. A pipe in a description is
-escaped so it cannot open a new table column.
+used whole (collapsed to one line), else the first sentence of its opening
+paragraph, cut at 120 characters. A period after a common abbreviation
+(`e.g.`, `i.e.`, `etc.`, `vs.`) or a single-letter initial does not end the
+sentence. A pipe in a description is escaped so it cannot open a new table
+column.
 
 Over budget is an error, not a truncation. The spec's answer to a palace that
 outgrows 50 lines is sub-indices, and silently dropping rooms would make the
@@ -205,6 +208,15 @@ left as it was and the command exits 1.
 
 A palace with no rooms generates nothing rather than replacing a hand-written
 or bootstrapped `INDEX.md` with a placeholder.
+
+**Sub-indexed palaces are not generated.** When `global/INDEX.md` or any
+`projects/<name>/INDEX.md` exists, the root `INDEX.md` lists sub-indices
+rather than rooms ([`index-format.md`](index-format.md#sub-indices)).
+Regenerating it as a flat room table would discard those pointers, so
+`locus index` refuses such a root: it writes nothing, prints which sub-index
+files it found, and exits 1, in `--check` mode too. Maintain a sub-indexed
+palace's `INDEX.md` files by hand, and leave that root out of `locus index`
+in CI until generation is supported.
 
 ### `MEMORY.md` (Claude Code auto-memory)
 
