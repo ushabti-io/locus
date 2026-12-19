@@ -12,10 +12,14 @@ Tests cover:
 """
 
 import json
+import os
+import re
+import sys
 import textwrap
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import anyio
 import pytest
 
 from locus.audit.model import AuditResult, AuditSummary, RoomResult, RoomSignals
@@ -28,7 +32,8 @@ from locus.audit.scanner import (
     score_room,
 )
 from locus.audit.report import render_markdown, write_reports
-from locus.audit.main import run_audit
+from locus.agent.metrics import MetricsCollector, RunMetrics
+from locus.audit.main import cli, run_audit
 
 
 # ---------------------------------------------------------------------------
@@ -148,7 +153,7 @@ class TestScoring:
         sig = RoomSignals(main_lines=201)
         status, actions = score_room(sig)
         assert status == "critical"
-        assert any("200-line limit" in a for a in actions)
+        assert any("(limit: 200)" in a for a in actions)
 
     def test_critical_specialty_lines(self):
         sig = RoomSignals(main_lines=50, max_specialty_lines=301)
@@ -477,3 +482,184 @@ class TestRunAudit:
         ]
         assert len(unstructured_actions) == 1
         assert "main file" in unstructured_actions[0]["action"]
+
+
+# ---------------------------------------------------------------------------
+# Regression tests: path matching, discovery, session age, CLI output
+# ---------------------------------------------------------------------------
+
+class TestRoomPathMatching:
+    def _run(self, path, palace_path=None):
+        run = {"files_read": [{"path": path, "lines": 10}],
+               "retrieval_depth": 2, "total_lines": 10, "query_type": "A",
+               "feedback": {"quality": "fail"},
+               "started_at": datetime.now(timezone.utc).isoformat()}
+        if palace_path is not None:
+            run["palace_path"] = palace_path
+        return run
+
+    def test_absolute_legacy_path_matches_room(self, tmp_path):
+        make_palace(tmp_path, {"projects/api": 10})
+        abs_path = str(tmp_path / "projects" / "api" / "api.md")
+        sig = RoomSignals()
+        enrich_with_metrics(tmp_path / "projects" / "api", tmp_path, sig,
+                            [self._run(abs_path, str(tmp_path))])
+        assert sig.retrieval_depth_avg == pytest.approx(2.0)
+        assert sig.feedback_fail_rate == pytest.approx(1.0)
+
+    def test_absolute_path_from_moved_palace_uses_run_palace_path(self, tmp_path):
+        make_palace(tmp_path, {"projects/api": 10})
+        old_root = "/old/location/palace"
+        sig = RoomSignals()
+        enrich_with_metrics(tmp_path / "projects" / "api", tmp_path, sig,
+                            [self._run(old_root + "/projects/api/api.md", old_root)])
+        assert sig.retrieval_depth_avg == pytest.approx(2.0)
+
+    def test_prefix_collision_does_not_match(self, tmp_path):
+        make_palace(tmp_path, {"projects/bi": 10, "projects/big": 10})
+        sig = RoomSignals()
+        enrich_with_metrics(tmp_path / "projects" / "bi", tmp_path, sig,
+                            [self._run("projects/big/big.md")])
+        assert sig.retrieval_depth_avg is None
+        assert sig.feedback_fail_rate is None
+
+    def test_real_collector_output_populates_room(self, tmp_path):
+        """End to end: a record written by MetricsCollector is matched by the audit."""
+        make_palace(tmp_path, {"projects/api": 10})
+        m = RunMetrics(palace_path=str(tmp_path), task="t", query_type="A")
+        anyio.run(
+            MetricsCollector(m).hook,
+            {"tool_name": "Read",
+             "tool_input": {"file_path": str(tmp_path / "projects/api/api.md")}},
+            "x", None,
+        )
+        m.finish()
+        make_metrics_file(tmp_path, [m.to_dict()])
+        result = run_audit(tmp_path)
+        room = next(r for r in result.rooms if r.path == "projects/api")
+        assert room.signals.retrieval_depth_avg == pytest.approx(1.0)
+
+
+class TestDiscoveryUnderSkippedNames:
+    @pytest.mark.parametrize("parent", ["sessions", "_metrics", "archived"])
+    def test_palace_under_skip_named_dir(self, tmp_path, parent):
+        palace = tmp_path / parent / "palace"
+        palace.mkdir(parents=True)
+        make_palace(palace, {"projects/api": 10})
+        rooms, _ = discover_rooms(palace)
+        assert [r.name for r in rooms] == ["api"]
+
+    def test_subdir_without_md_not_unstructured(self, tmp_path):
+        make_palace(tmp_path, {"projects/api": 10})
+        (tmp_path / "assets").mkdir()
+        (tmp_path / "assets" / "logo.png").write_bytes(b"x")
+        _, unstructured = discover_rooms(tmp_path)
+        assert unstructured == 0
+
+
+class TestSessionAge:
+    def test_age_uses_filename_date_not_mtime(self, tmp_path):
+        make_palace(tmp_path, {"projects/api": 10})
+        sessions = tmp_path / "projects" / "api" / "sessions"
+        sessions.mkdir()
+        old = (datetime.now(timezone.utc) - timedelta(days=45)).date().isoformat()
+        (sessions / f"{old}.md").write_text("log\n")  # fresh mtime
+        sig = collect_room_signals(tmp_path / "projects" / "api")
+        assert sig.oldest_session_days == pytest.approx(45, abs=1.1)
+
+    def test_age_falls_back_to_mtime(self, tmp_path):
+        make_palace(tmp_path, {"projects/api": 10})
+        sessions = tmp_path / "projects" / "api" / "sessions"
+        sessions.mkdir()
+        f = sessions / "notes.md"
+        f.write_text("log\n")
+        ts = (datetime.now(timezone.utc) - timedelta(days=10)).timestamp()
+        os.utime(f, (ts, ts))
+        sig = collect_room_signals(tmp_path / "projects" / "api")
+        assert sig.oldest_session_days == pytest.approx(10, abs=0.1)
+
+
+class TestRoomFilterSegments:
+    def test_filter_is_relative_not_absolute(self, tmp_path):
+        palace = tmp_path / "projects-home" / "palace"
+        palace.mkdir(parents=True)
+        make_palace(palace, {"projects/api": 10, "global/tools": 10})
+        result = run_audit(palace, room_filter="projects-home")
+        assert result.summary.total_rooms == 0
+
+    def test_filter_matches_whole_segments(self, tmp_path):
+        make_palace(tmp_path, {"projects/bi": 10, "projects/big": 10})
+        result = run_audit(tmp_path, room_filter="projects/bi")
+        assert [r.path for r in result.rooms] == ["projects/bi"]
+
+    def test_filter_parent_includes_children(self, tmp_path):
+        make_palace(tmp_path, {"projects/api": 10, "global/tools": 10})
+        result = run_audit(tmp_path, room_filter="projects")
+        assert [r.path for r in result.rooms] == ["projects/api"]
+
+
+class TestCliJsonStdout:
+    def test_json_stdout_is_pure_json(self, tmp_path, monkeypatch, capsys):
+        make_palace(tmp_path, {"projects/api": 10})
+        monkeypatch.setattr(sys, "argv", ["locus-audit", "--palace", str(tmp_path), "--json"])
+        cli()
+        captured = capsys.readouterr()
+        json.loads(captured.out)  # raises if anything follows the JSON
+        assert "Reports written" in captured.err
+
+
+class TestReportMatchesSpec:
+    """Drift regressions against spec/health-report-format.md."""
+
+    def test_audited_at_seconds_and_z(self, tmp_path):
+        make_palace(tmp_path, {"projects/api": 10})
+        result = run_audit(tmp_path)
+        assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", result.audited_at)
+        md_path, _ = write_reports(result, tmp_path)
+        assert re.fullmatch(r"audit-\d{4}-\d{2}-\d{2}T\d{6}Z\.md", md_path.name)
+        assert (tmp_path / "_metrics" / "_last-audit.txt").read_text().strip() == result.audited_at
+
+    def test_pass_rate_shows_counts(self, tmp_path):
+        make_palace(tmp_path, {"projects/api": 10})
+        runs = [{"files_read": [], "feedback": {"quality": q}} for q in ("pass", "pass", "fail")]
+        runs.append({"files_read": [], "feedback": None})
+        make_metrics_file(tmp_path, runs)
+        md = render_markdown(run_audit(tmp_path))
+        assert "| Global pass rate | 67% (2/3 rated runs) |" in md
+
+    def test_index_cell_has_label(self, tmp_path):
+        make_palace(tmp_path, {"projects/api": 10})
+        md = render_markdown(run_audit(tmp_path))
+        assert "/ 50 (✅ healthy)" in md
+
+    def test_signal_cells_name_the_limit(self):
+        rooms = [RoomResult("projects/api", "critical",
+                            RoomSignals(main_lines=215, session_log_count=7))]
+        result = AuditResult("2026-03-02T14:30:12Z", "/p", 21, rooms=rooms, has_metrics=True)
+        md = render_markdown(result)
+        assert "| main_lines | 215 | ❌ over limit (200) |" in md
+        assert "| session_log_count | 7 | ⚠️ over threshold (5) |" in md
+
+    def test_actions_name_room_and_value(self, tmp_path):
+        make_palace(tmp_path, {"projects/api": 215})
+        result = run_audit(tmp_path)
+        action = result.action_items[0]["action"]
+        assert "215 lines (limit: 200)" in action
+        assert "/locus-consolidate projects/api" in action
+
+    def test_minimal_report_omits_metrics_rows(self, tmp_path):
+        make_palace(tmp_path, {"projects/api": 10})
+        md = render_markdown(run_audit(tmp_path))
+        assert "retrieval_depth_avg" not in md
+        assert "feedback_pass_rate" not in md
+        assert "Global pass rate" not in md
+        # Note sits between Palace: and Rooms:
+        assert md.index("Palace:") < md.index("Note: no _metrics/") < md.index("Rooms:")
+
+    def test_unstructured_grammar_singular(self, tmp_path):
+        make_palace(tmp_path, {"projects/api": 10})
+        (tmp_path / "loose").mkdir()
+        (tmp_path / "loose" / "a.md").write_text("x\n")
+        result = run_audit(tmp_path)
+        action = next(i for i in result.action_items if i["room"] == "(unstructured)")["action"]
+        assert action.startswith("1 directory contains .md files but lacks")

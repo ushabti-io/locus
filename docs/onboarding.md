@@ -118,7 +118,7 @@ useful than vague ones ("update the room").
 
 ## 6. Consolidation
 
-Run `locus-consolidate` (or invoke the skill) when:
+Invoke the `locus-consolidate` skill (`/locus-consolidate` in Claude Code; it is a skill, not a shell command) when:
 
 | Trigger | Threshold |
 |---|---|

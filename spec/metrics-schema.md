@@ -50,9 +50,9 @@ When the Agent SDK CLI is invoked with `--metrics-file <path>`, that path overri
   "estimated_tokens": 2010,
   "total_cost_usd": 0.0023,
   "files_read": [
-    {"path": "INDEX.md", "lines": 21},
-    {"path": "projects/api-platform/api-platform.md", "lines": 55},
-    {"path": "projects/api-platform/platform-services.md", "lines": 58}
+    {"path": "INDEX.md", "abs_path": "/absolute/path/to/palace/INDEX.md", "lines": 21},
+    {"path": "projects/api-platform/api-platform.md", "abs_path": "/absolute/path/to/palace/projects/api-platform/api-platform.md", "lines": 55},
+    {"path": "projects/api-platform/platform-services.md", "abs_path": "/absolute/path/to/palace/projects/api-platform/platform-services.md", "lines": 58}
   ],
   "feedback": null,
   "suggestions": []
@@ -67,7 +67,7 @@ When the Agent SDK CLI is invoked with `--metrics-file <path>`, that path overri
 | `palace_path` | string | Absolute path to palace root passed to the agent. |
 | `task` | string | The query or task string. |
 | `query_type` | `"A"` \| `"B"` \| `"C"` \| `"D"` \| `null` | Optional benchmark query type. Null for non-benchmark runs. |
-| `agent.model` | string \| null | Model ID as reported by the SDK (e.g. `claude-sonnet-4-6`). |
+| `agent.model` | string \| null | Model ID as reported by the SDK (e.g. `claude-sonnet-4-6`): taken from the CLI's `init` system message, else from the first top-level assistant message. Null if the SDK reported neither. |
 | `agent.sdk_version` | string \| null | `claude-agent-sdk` package version. |
 | `started_at` | ISO 8601 string | UTC timestamp when the run began. |
 | `finished_at` | ISO 8601 string \| null | UTC timestamp when the run completed. Null if aborted. |
@@ -75,7 +75,7 @@ When the Agent SDK CLI is invoked with `--metrics-file <path>`, that path overri
 | `total_lines` | integer | Sum of line counts across all files read. |
 | `estimated_tokens` | integer | `total_lines × 15` — rough token estimate (see `spec/size-limits.md`). |
 | `total_cost_usd` | float \| null | API cost reported by the SDK. Null if unavailable. |
-| `files_read` | array of `{path, lines}` | Ordered list of files the agent read. `lines` is null for binary files. |
+| `files_read` | array of `{path, abs_path, lines}` | Ordered list of files the agent read. `path` is relative to `palace_path` (POSIX separators) when the file is inside the palace, otherwise the absolute path as passed to `Read`. `abs_path` is the absolute path as passed to `Read` (null if unknown; added in 0.11.0, so older files omit it and store an absolute `path`). `lines` is null when the file is missing, unreadable, or not valid UTF-8 text (e.g. binary). |
 | `feedback` | object \| null | Quality feedback appended by `/locus feedback`. Null until feedback is recorded. |
 | `suggestions` | array of strings | Structural suggestions generated during the run. Empty if none. |
 
@@ -101,17 +101,23 @@ Populated by the `/locus feedback` skill (see `#14`). Null until the user runs f
 
 ## Health Thresholds
 
-Used by suggestion logic (see `#15`). These are the conditions under which
-the agent should surface a structural suggestion to the user.
+Used by suggestion logic (`RunMetrics.generate_suggestions()` in
+`locus/agent/metrics.py`). These are the conditions under which the agent
+surfaces a structural suggestion at the end of a run.
 
 | Condition | Threshold | Likely cause | Suggested action |
 |---|---|---|---|
 | Type A retrieval depth | > 3 files | INDEX.md description too vague | Improve room description in INDEX.md |
 | Type A lines loaded | > flat baseline (184) | Room structure too broad | Split specialty files or prune main file |
-| Any pass rate drop | palace < flat for same query | Navigation skill miscalibrated | Review INDEX.md or skill protocol |
-| Retrieval depth | > 5 for any query | Deep nesting or missing sub-index | Add sub-index or flatten room |
+| Type B, C or D retrieval depth | > 5 files | Deep nesting or missing sub-index | Add sub-index or flatten room |
+| No `query_type` retrieval depth | > 4 files | INDEX.md descriptions too thin | Add detail to INDEX.md descriptions |
 
-For non-benchmark runs (no `query_type`), depth > 4 triggers a generic suggestion.
+A Type A run already triggers at depth > 3, so it gets no separate depth > 5
+suggestion.
+
+Not implemented: a "pass rate drop" check (palace pass rate below the flat
+baseline for the same query). A single run's metrics carry no flat-baseline
+result to compare against, so the collector cannot evaluate it.
 
 ---
 

@@ -79,8 +79,8 @@ class TestSchemaShape:
         m = make_metrics(files=[("INDEX.md", 21), ("room.md", 55)])
         d = m.to_dict()
         assert d["files_read"] == [
-            {"path": "INDEX.md", "lines": 21},
-            {"path": "room.md", "lines": 55},
+            {"path": "INDEX.md", "abs_path": None, "lines": 21},
+            {"path": "room.md", "abs_path": None, "lines": 55},
         ]
 
     def test_files_read_none_lines(self):
@@ -260,8 +260,54 @@ class TestMetricsCollector:
         )
 
         assert len(m.files_read) == 1
-        assert m.files_read[0].path == str(f)
+        # path is palace-relative so the audit can match it to rooms;
+        # the absolute path is kept in abs_path.
+        assert m.files_read[0].path == "room.md"
+        assert m.files_read[0].abs_path == str(f)
         assert m.files_read[0].lines == 3
+
+    @pytest.mark.asyncio
+    async def test_hook_records_nested_path_relative_to_palace(self, tmp_path):
+        room = tmp_path / "projects" / "api"
+        room.mkdir(parents=True)
+        f = room / "api.md"
+        f.write_text("x\n")
+        m = RunMetrics(palace_path=str(tmp_path), task="t")
+        await MetricsCollector(m).hook(
+            {"tool_name": "Read", "tool_input": {"file_path": str(f)}},
+            tool_use_id="x",
+            context=None,
+        )
+        assert m.files_read[0].path == "projects/api/api.md"
+        assert m.to_dict()["files_read"][0]["path"] == "projects/api/api.md"
+
+    @pytest.mark.asyncio
+    async def test_hook_keeps_absolute_path_outside_palace(self, tmp_path):
+        palace = tmp_path / "palace"
+        palace.mkdir()
+        outside = tmp_path / "elsewhere.md"
+        outside.write_text("a\nb\n")
+        m = RunMetrics(palace_path=str(palace), task="t")
+        await MetricsCollector(m).hook(
+            {"tool_name": "Read", "tool_input": {"file_path": str(outside)}},
+            tool_use_id="x",
+            context=None,
+        )
+        assert m.files_read[0].path == str(outside)
+        assert m.files_read[0].lines == 2
+
+    @pytest.mark.asyncio
+    async def test_hook_binary_file_lines_null(self, tmp_path):
+        """spec/metrics-schema.md: lines is null for files that are not UTF-8 text."""
+        f = tmp_path / "blob.bin"
+        f.write_bytes(b"\xff\xfe\x00\x81\n\x9c\n")
+        m = RunMetrics(palace_path=str(tmp_path), task="t")
+        await MetricsCollector(m).hook(
+            {"tool_name": "Read", "tool_input": {"file_path": str(f)}},
+            tool_use_id="x",
+            context=None,
+        )
+        assert m.files_read[0].lines is None
 
     @pytest.mark.asyncio
     async def test_hook_ignores_non_read_tools(self):

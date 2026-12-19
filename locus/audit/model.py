@@ -46,6 +46,8 @@ class AuditSummary:
     metrics_runs_analysed: int = 0
     global_pass_rate: float | None = None
     global_fail_rate: float | None = None
+    rated_runs: int = 0          # runs with a feedback object (markdown only)
+    pass_runs: int = 0           # runs rated pass (markdown only)
 
 
 @dataclass

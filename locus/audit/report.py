@@ -15,7 +15,7 @@ _STATUS_ICON = {
 }
 
 _SIGNAL_THRESHOLDS = {
-    "main_lines":           (200, 150),   # (critical, warn)
+    "main_lines":           (200, 150),   # (critical limit, degraded threshold)
     "max_specialty_lines":  (300, None),
     "session_log_count":    (None, 5),
     "oldest_session_days":  (None, 30),
@@ -23,19 +23,29 @@ _SIGNAL_THRESHOLDS = {
     "feedback_fail_rate":   (0.3, 0.15),
 }
 
+# Signals that need _metrics/ data; omitted from the minimal report.
+_METRICS_SIGNALS = {"retrieval_depth_avg", "feedback_pass_rate", "feedback_fail_rate"}
+
+
+def _fmt_threshold(key: str, value: float) -> str:
+    if key == "feedback_fail_rate":
+        return f"{value:.0%}"
+    return f"{value:g}"
+
 
 def _signal_icon(key: str, value: float | int | None) -> str:
+    """Status cell: icon plus, when over, the limit or threshold crossed."""
     if value is None:
         return "—"
     crit, warn = _SIGNAL_THRESHOLDS.get(key, (None, None))
     if crit is not None and value > crit:
-        return "❌"
+        return f"❌ over limit ({_fmt_threshold(key, crit)})"
     if warn is not None and value > warn:
-        return "⚠️"
+        return f"⚠️ over threshold ({_fmt_threshold(key, warn)})"
     return "✅"
 
 
-def render_room(room: RoomResult) -> str:
+def render_room(room: RoomResult, has_metrics: bool = True) -> str:
     icon = _STATUS_ICON.get(room.status, "?")
     s = room.signals
     lines = [
@@ -50,13 +60,15 @@ def render_room(room: RoomResult) -> str:
         ("specialty_files", s.specialty_files),
         ("max_specialty_lines", s.max_specialty_lines),
         ("session_log_count", s.session_log_count),
-        ("oldest_session_days", f"{s.oldest_session_days:.1f} days" if s.oldest_session_days is not None else None),
+        ("oldest_session_days", f"{s.oldest_session_days:.0f}" if s.oldest_session_days is not None else None),
         ("retrieval_depth_avg", f"{s.retrieval_depth_avg:.1f}" if s.retrieval_depth_avg is not None else None),
         ("feedback_pass_rate", f"{s.feedback_pass_rate:.0%}" if s.feedback_pass_rate is not None else None),
         ("feedback_fail_rate", f"{s.feedback_fail_rate:.0%}" if s.feedback_fail_rate is not None else None),
     ]
 
     for key, val in signal_rows:
+        if not has_metrics and key in _METRICS_SIGNALS:
+            continue
         raw = getattr(s, key, None)
         icon_cell = _signal_icon(key, raw if isinstance(raw, (int, float)) else None)
         lines.append(f"| {key} | {val if val is not None else '—'} | {icon_cell} |")
@@ -70,6 +82,9 @@ def render_room(room: RoomResult) -> str:
     return "\n".join(lines)
 
 
+_ROOM_ORDER = ("critical", "degraded", "stale", "healthy")
+
+
 def render_markdown(result: AuditResult) -> str:
     s = result.summary
     status_summary = (
@@ -78,8 +93,13 @@ def render_markdown(result: AuditResult) -> str:
         f"{s.stale} stale, {s.healthy} healthy"
     )
 
-    index_icon = "✅" if result.index_lines <= 50 else "⚠️"
-    pass_str = f"{s.global_pass_rate:.0%}" if s.global_pass_rate is not None else "—"
+    index_status = "✅ healthy" if result.index_lines <= 50 else "⚠️ over limit"
+    if s.global_pass_rate is not None:
+        pass_str = f"{s.global_pass_rate:.0%}"
+        if s.rated_runs:
+            pass_str += f" ({s.pass_runs}/{s.rated_runs} rated runs)"
+    else:
+        pass_str = "—"
     fail_str = f"{s.global_fail_rate:.0%}" if s.global_fail_rate is not None else "—"
 
     lines = [
@@ -87,17 +107,17 @@ def render_markdown(result: AuditResult) -> str:
         "",
         f"Audited: {result.audited_at}",
         f"Palace: {result.palace_path}",
-        f"Rooms: {status_summary}",
     ]
 
     if not result.has_metrics:
         lines += [
+            "Note: no _metrics/ data found — retrieval and feedback signals skipped.",
+            "Run at least one `locus` query to enable full health analysis.",
             "",
-            "> **Note:** no `_metrics/` data found — retrieval and feedback signals skipped.",
-            "> Run at least one `locus` query to enable full health analysis.",
         ]
 
     lines += [
+        f"Rooms: {status_summary}",
         "",
         "---",
         "",
@@ -105,7 +125,7 @@ def render_markdown(result: AuditResult) -> str:
         "",
         "| Metric | Value |",
         "|---|---|",
-        f"| INDEX.md lines | {result.index_lines} / 50 ({index_icon}) |",
+        f"| INDEX.md lines | {result.index_lines} / 50 ({index_status}) |",
         f"| Total rooms | {s.total_rooms} |",
         f"| Critical | {s.critical} |",
         f"| Degraded | {s.degraded} |",
@@ -113,9 +133,12 @@ def render_markdown(result: AuditResult) -> str:
         f"| Healthy | {s.healthy} |",
         f"| Unstructured dirs | {s.unstructured_dirs} |",
         f"| Metrics runs analysed | {s.metrics_runs_analysed} |",
-        f"| Global pass rate | {pass_str} |",
-        f"| Global fail rate | {fail_str} |",
     ]
+    if result.has_metrics:
+        lines += [
+            f"| Global pass rate | {pass_str} |",
+            f"| Global fail rate | {fail_str} |",
+        ]
 
     if result.action_items:
         lines += ["", "---", "", "## Action Items", "", "Priority-ordered. Address critical items before degraded.", ""]
@@ -127,8 +150,14 @@ def render_markdown(result: AuditResult) -> str:
             )
 
     lines += ["", "---", "", "## Per-Room Detail", ""]
-    for room in sorted(result.rooms, key=lambda r: ("healthy", "stale", "degraded", "critical").index(r.status) if r.status in ("healthy", "stale", "degraded", "critical") else 0, reverse=True):
-        lines.append(render_room(room))
+    ordered = sorted(
+        result.rooms,
+        key=lambda r: _ROOM_ORDER.index(r.status) if r.status in _ROOM_ORDER else len(_ROOM_ORDER),
+    )
+    for i, room in enumerate(ordered):
+        if i:
+            lines += ["---", ""]
+        lines.append(render_room(room, has_metrics=result.has_metrics))
 
     return "\n".join(lines)
 

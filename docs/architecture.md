@@ -176,7 +176,7 @@ flowchart LR
     IDX --> NAV["Read room file<br/>or specialty file"]
     NAV --> ACT["Answer · act<br/>on findings"]
     ACT --> SL["Append to<br/>sessions/YYYY-MM-DD.md"]
-    SL -->|"trigger:<br/>≥5 logs or 3 sessions<br/>or room > 150 lines"| CON["locus-consolidate"]
+    SL -->|"trigger:<br/>> 5 logs or 3 sessions<br/>or room > 150 lines"| CON["locus-consolidate"]
     CON --> UP["Promote findings<br/>to canonical files<br/>Archive session logs"]
     UP -.->|"updated palace"| IDX
 

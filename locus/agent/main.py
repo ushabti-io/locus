@@ -14,7 +14,7 @@ from pathlib import Path
 
 import anyio
 from claude_agent_sdk import HookMatcher, query
-from claude_agent_sdk import AssistantMessage, ResultMessage, TextBlock
+from claude_agent_sdk import AssistantMessage, ResultMessage, SystemMessage, TextBlock
 
 from .config import build_options
 from .metrics import MetricsCollector, RunMetrics
@@ -82,13 +82,23 @@ async def run(
             ],
         }
 
+    model: str | None = None
     async for message in query(prompt=task, options=options):
-        if isinstance(message, AssistantMessage):
+        if isinstance(message, SystemMessage):
+            # The CLI's init message carries the session's model.
+            if model is None and message.subtype == "init" and isinstance(message.data, dict):
+                init_model = message.data.get("model")
+                if isinstance(init_model, str) and init_model:
+                    model = init_model
+        elif isinstance(message, AssistantMessage):
+            # Top-level assistant turns report the model that answered.
+            if model is None and message.parent_tool_use_id is None and message.model:
+                model = message.model
             for block in message.content:
                 if isinstance(block, TextBlock) and not output_json:
                     print(block.text, flush=True)
         elif isinstance(message, ResultMessage):
-            metrics.finish(cost_usd=message.total_cost_usd)
+            metrics.finish(cost_usd=message.total_cost_usd, model=model)
 
     if not output_json:
         print(f"\n{metrics.summary()}")
