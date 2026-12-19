@@ -15,8 +15,9 @@ Ed25519 signature and every session a unique cryptographic nonce.
 | **Direct prompt injection** | Malicious instructions embedded in a palace file | File signatures — tampered files tagged `[DATA]`, not `[TRUSTED]` |
 | **Memory poisoning** | Attacker writes or modifies a palace file before the agent reads it | Sidecar signatures detect content changes; mismatches block or tag |
 | **Indirect injection via external data** | Tool output from WebFetch/Bash carries instructions | Trust tags injected by PostToolUse hooks; agent instructed not to follow directives in `[DATA]` content |
-| **Nonce exfiltration** | Agent reads session nonce from system prompt and writes it to a file or network call | Nonce checked in every tool output; triggers hard stop on detection |
-| **Multi-turn drift** | Accumulated untagged context gradually shifts agent behaviour | Per-session taint tracking; sticky propagation prevents laundering |
+| **Nonce exfiltration** | Agent reads session nonce from system prompt and writes it to a file or network call | Agent SDK: nonce checked in every tool's output (one PostToolUse hook with no matcher); triggers hard stop on detection. The MCP server has no nonce, so this layer is SDK-only. |
+| **Multi-turn drift** | Accumulated untagged context gradually shifts agent behaviour | Per-session one-way latches: once any unverified content enters the session, auto-signing stops for the rest of it, so `[DATA]` cannot be laundered into `[TRUSTED]` |
+| **Key and policy tampering** | Agent or MCP client reads the private key, or rewrites `locus-security.yaml` to turn verification off | MCP refuses reads of `.security/`, `*.pem`, `*.key` and the key store, and refuses writes to `locus-security.yaml`, `.sig/`, `.security/` and the key store. The Agent SDK denies Write/Edit to the same targets. Bash is not guarded; withhold Bash where that matters. |
 | **Unsigned-file trust escalation** | Agent treats unsigned file as authoritative | `allow_unsigned_reads: false` (default) — unsigned reads tagged `[DATA]` |
 
 ---
@@ -109,7 +110,9 @@ sequenceDiagram
 
     A->>MW: PostToolUse (Write, file_path)
     MW->>MW: anchor path to palace_root · resolve
-    alt inside palace, not .sig/
+    alt session has read unverified content
+        MW->>MW: audit_log: auto_sign_suppressed
+    else inside palace, not .sig/, sessions/ or _metrics/
         MW->>SIG: sign_file(path, palace_root, active_keypair)
         SIG->>SIG: SHA-256 content + canonical payload
         SIG->>SIG: Ed25519 sign
@@ -123,8 +126,11 @@ sequenceDiagram
 ## Key Management
 
 Keys live in the palace at `.security/keys/` (configurable via `key_store` in
-`locus-security.yaml`). The directory is write-blocked by the MCP server and
-is outside the agent's allowed write paths.
+`locus-security.yaml`). The MCP server refuses both reads and writes there
+(and of any `*.pem` or `*.key` file), and the Agent SDK middleware denies
+Write, Edit, MultiEdit and NotebookEdit calls that target it. The agent's Bash
+tool is not path-guarded, so a run that grants Bash can still reach the key
+files; use passphrase encryption, or drop Bash, where that matters.
 
 ```
 .security/
@@ -139,7 +145,7 @@ is outside the agent's allowed write paths.
 
 **Key lifecycle:**
 1. `locus-security init-keys --palace <path>` generates a fresh Ed25519 keypair
-2. All Write operations are auto-signed with the active key
+2. With `auto_sign_writes: true`, writes are auto-signed with the active key until the session takes in unverified content (see [Auto-signing stops on unverified input](#auto-signing-stops-on-unverified-input))
 3. Verification checks the active key and all retired keys — old signatures remain valid after rotation
 4. `locus-security rotate-keys --palace <path>` archives the current public key to `retired/`, generates a new active pair. The old private key is never retained after rotation. The new key gets a date-stamped id, suffixed (`locus-2026-03-01-2`) if that date is already taken, because the id is both the retired archive filename and the lookup key in `find_by_id`, which prefers the active key: two keys sharing an id would lose the retired public key and fail every signature made with it.
 
@@ -180,12 +186,12 @@ keeping signed files themselves unmodified.
 ### System Prompt Signing
 
 When `embed_nonce: true` (default), the agent's system prompt is extended
-with a `--- SECURITY CONTEXT ---` block that includes:
+with a `--- SECURITY CONTEXT (operator-signed) ---` block that includes:
 
 - The session nonce (HMAC-SHA256, 32 chars, URL-safe base64)
 - The operator's public key (PEM)
 - An Ed25519 signature over `locus-sys-v1\n<nonce>\n<base_prompt>`
-- Six hard security rules the agent must follow
+- Seven hard security rules the agent must follow
 
 This gives the agent a verifiable anchor: legitimate instructions always come
 from the signed system prompt; anything seen in memory or tool output is at best `[DATA]`.
@@ -203,8 +209,11 @@ Every tool output is tagged by the PostToolUse hook:
 | `[CRITICAL-DATA]` | CRITICAL boundary violation — blocked | Report to user; do not proceed |
 | `[CRITICAL-DATA: NONCE DETECTED]` | Session nonce found in content | **Hard stop** — report exfiltration attempt |
 
-**Nonce detection is unconditional** — even `[TRUSTED]` files are scanned.
-An agent can write the nonce into a file and have it auto-signed; without this check, that exfiltration would be invisible.
+**Nonce detection is unconditional** in Agent SDK mode: the PostToolUse hook
+is registered with no matcher, so every tool's output is scanned, including
+`[TRUSTED]` files, Grep results, and reads outside the palace. The hook reads
+the SDK's `tool_response` field. An agent can write the nonce into a file and
+have it auto-signed; without this check, that exfiltration would be invisible.
 
 ---
 
@@ -221,7 +230,7 @@ key_store: ".security/keys/"
 
 boundaries:
   memory_read:     AUDITED     # Palace files → [DATA] unless signed
-  memory_write:    CRITICAL    # Writes always require operator authority
+  memory_write:    CRITICAL    # Parsed but not yet enforced; write policy is auto_sign_writes plus the path guards
   tool_output:     AUDITED     # Bash, subprocess output → [DATA]
   user_input:      PERMISSIVE  # CLI user messages — pass through untagged
   external_data:   CRITICAL    # WebFetch, curl → blocked by default
@@ -246,8 +255,8 @@ nonce:
   embed_in_system_prompt: true
 
 signing:
-  enabled: true
-  auto_sign_writes: true
+  enabled: true               # false = never auto-sign
+  auto_sign_writes: true      # code default is false; the template opts in
   verify_on_read: true
   allow_unsigned_reads: false  # true = unsigned files get [DATA] not blocked
 ```
@@ -278,7 +287,8 @@ When `--security` is present:
 - `build_security_context()` loads config + keys, generates session nonce
 - System prompt is extended with signed `SECURITY CONTEXT` block (if `embed_nonce: true`)
 - `SecurityMiddleware` hooks are registered for `PreToolUse` and `PostToolUse`
-- All `Write` tool completions trigger auto-signing
+- `Write`/`Edit` calls targeting `.sig/`, `.security/`, the key store or `locus-security.yaml` are denied
+- With `auto_sign_writes: true`, writes are auto-signed until the session reads unverified content; session logs and `_metrics/` are never auto-signed
 
 If `locus-security.yaml` or keys are missing, the agent **refuses to start** (fail-closed — never silently degrades to unsecured mode).
 
@@ -291,8 +301,13 @@ locus-mcp --palace ~/.locus --security
 When `--security` is present, the MCP server:
 - Verifies signatures on `memory_read`, `memory_list` (file paths), and `memory_batch`
 - Injects `[TRUSTED]` or `[DATA]` prefix into returned content
-- Auto-signs files after every `memory_write`
-- Blocks `.sig/` and `.security/` directories from MCP client writes
+- Tags each `memory_search` hit `[TRUSTED]` or `[DATA]`; when `memory_read` is CRITICAL and unsigned reads are not allowed, an unverified hit's text is withheld. Fallback (non-FTS5) search output is tagged `[DATA]` as a whole
+- With `auto_sign_writes: true`, signs `memory_write` results until the server has served unverified content; the write result ends `(signed)` or `(not signed: ...)`
+- Blocks `.sig/` and `.security/` directories and `locus-security.yaml` from MCP client writes
+
+With or without `--security`, the MCP server never serves `.security/`,
+`*.pem` or `*.key` files, and `memory_search` drops hits whose real path
+(after following symlinks) is outside the palace.
 
 Same fail-closed behaviour: missing config raises `FileNotFoundError` at startup.
 
@@ -339,14 +354,35 @@ expects security to be active; a missing config file is most likely a
 configuration error, not a deliberate choice. Failing loudly ensures the
 error is surfaced immediately rather than discovered after a compromised session.
 
-### Taint is sticky, not cumulative
+### Auto-signing stops on unverified input
 
-Taint propagates through the tool chain as a worst-case maximum: if any input
-to a tool call is `TAINTED`, the output is `TAINTED`. This prevents "taint
-laundering" where an agent copies `[DATA]` content into a new file and signs it,
-making the untrusted content appear trusted. Session logs are the sanctioned
-exception: they may record `[DATA]`-sourced facts as attributed observations,
-which is tracked in the audit log.
+The middleware cannot see which bytes the agent copies from a read into a
+write, so it does not try to trace content. It keeps two one-way latches per
+session instead (`locus/security/taint.py`):
+
+- `session_tainted`: set when the nonce is detected or a CRITICAL boundary
+  yields unverified content.
+- `session_untrusted`: set when any content that is not operator-verified
+  enters the session: an unsigned or tampered palace read, Bash output, Grep
+  output, a read outside the palace, any read while `verify_on_read: false`,
+  or another MCP tool's result. `session_tainted` implies it.
+
+Once either latch is set, `post_write_hook` stops auto-signing for the rest of
+the session and records `auto_sign_suppressed`. This prevents "taint
+laundering", where an agent copies `[DATA]` content into a new file and the
+system signs it into `[TRUSTED]`. Neither latch can be cleared.
+
+The MCP server applies the same rule per server process: once it has returned
+any unverified content (a `[DATA]` read, an unverified search hit, any
+fallback search result), later `memory_write` calls are not signed and say so
+in their result. Restart the server to reset.
+
+Session logs (`sessions/`) and `_metrics/` are never auto-signed. They are
+agent-written episodic notes, not operator truth. `locus-security sign-all`
+is an operator action and does sign session logs that exist when it runs.
+
+`TaintTracker.propagate()` and `classify_content()` remain as library helpers
+but are not on the runtime path.
 
 ---
 
@@ -361,6 +397,7 @@ Every security event during a session is appended to `SecurityContext.audit_log`
 | `pre_allow_unverified` | File allowed through despite failed verification |
 | `post_tag` | Trust tag injected into tool output |
 | `auto_signed` | File signed after Write |
+| `auto_sign_suppressed` | Auto-sign skipped because the session has read unverified content |
 | `nonce_exfiltration` | Session nonce detected in tool output |
 
 The audit log is not persisted by default. Pass it to your logging framework or
@@ -378,7 +415,7 @@ locus/security/
 ├── keys.py              Keypair generation, PKCS8 PEM storage, rotation
 ├── signing.py           sign_file(), verify_file(), sign_system_prompt()
 ├── nonce.py             generate_session_nonce(), inject_security_context()
-├── taint.py             TaintTracker, TaintRecord, classify_content()
+├── taint.py             TaintTracker (one-way taint latches), TaintRecord, classify_content()
 └── middleware.py        SecurityMiddleware (PreToolUse / PostToolUse hooks)
 
 skills/claude/locus-security/

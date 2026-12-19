@@ -27,7 +27,7 @@ key_store: ".security/keys/"
 # ---------------------------------------------------------------------------
 boundaries:
   memory_read:     AUDITED     # Palace files without valid signatures → [DATA]
-  memory_write:    CRITICAL    # Writes always require operator authority to sign
+  memory_write:    CRITICAL    # Parsed, not yet enforced; see signing.auto_sign_writes
   tool_output:     AUDITED     # Bash, external tool output → [DATA]
   user_input:      PERMISSIVE  # User messages — trusted in CLI/interactive context
   external_data:   CRITICAL    # WebFetch, curl, external API results → blocked
@@ -66,7 +66,7 @@ nonce:
 # ---------------------------------------------------------------------------
 signing:
   enabled: true
-  auto_sign_writes: true       # Sign every memory_write automatically
+  auto_sign_writes: true       # Sign writes until the session reads unverified content
   verify_on_read: true         # Verify signature on every memory_read
   allow_unsigned_reads: false  # false = unsigned files get AUDITED treatment
                                # true  = unsigned files pass through untagged

@@ -6,13 +6,21 @@ import logging
 import os
 from pathlib import Path
 
-from locus.utils import slug_from_path
+from locus.utils import protected_path_reason, slug_from_path
 
 log = logging.getLogger("locus.mcp.palace")
 
 # Directories that MCP clients may not write to.
 # ".sig" contains signature sidecars — never written by MCP clients directly.
 _WRITE_BLOCKED_DIRS = {"_metrics", "sessions", "archived", ".sig", ".security"}
+
+# Directories that MCP clients may not read: key material.  Signature
+# sidecars (.sig/) stay readable; they hold public signatures only.
+_READ_BLOCKED_DIRS = {".security"}
+
+# File suffixes that are never served over MCP, wherever they sit: private
+# keys must not leave the machine through a tool result.
+_READ_BLOCKED_SUFFIXES = {".pem", ".key"}
 
 # Extensions permitted for memory_write.
 _WRITABLE_EXTENSIONS = {".md", ".txt", ".json", ".yaml", ".yml"}
@@ -204,9 +212,30 @@ def safe_resolve(palace_root: Path, rel_path: str) -> Path:
     return resolved
 
 
-def assert_writable(palace_root: Path, target: Path) -> None:
-    """Raise ``ValueError`` if ``target`` is in a write-blocked directory or
-    has a non-writable extension."""
+def assert_readable(palace_root: Path, target: Path, key_store_path: Path | None = None) -> None:
+    """Raise ``ValueError`` if ``target`` is key material MCP must not serve.
+
+    Blocks ``.security/`` at any depth, ``*.pem``/``*.key`` files, and the
+    configured key store when it lives elsewhere inside the palace.
+    """
+    rel = target.relative_to(palace_root)
+    if any(part in _READ_BLOCKED_DIRS for part in rel.parts):
+        raise ValueError("Reads of '.security/' (key material) are not permitted via MCP.")
+    if target.suffix.lower() in _READ_BLOCKED_SUFFIXES:
+        raise ValueError(f"Reads of '{target.suffix}' files are not permitted via MCP.")
+    if key_store_path is not None and target.is_relative_to(key_store_path.resolve()):
+        raise ValueError("Reads of the key store are not permitted via MCP.")
+
+
+def assert_writable(palace_root: Path, target: Path, key_store_path: Path | None = None) -> None:
+    """Raise ``ValueError`` if ``target`` is in a write-blocked directory,
+    is security material (the key store or ``locus-security.yaml``), or has a
+    non-writable extension."""
+    reason = protected_path_reason(target, palace_root, key_store_path)
+    if reason is not None and not any(
+        part in _WRITE_BLOCKED_DIRS for part in target.relative_to(palace_root).parts[:-1]
+    ):
+        raise ValueError(f"{reason[0].upper()}{reason[1:]} via MCP.")
     # Check every path segment — blocked dirs are forbidden at any depth.
     rel = target.relative_to(palace_root)
     for part in rel.parts[:-1]:  # exclude the filename itself

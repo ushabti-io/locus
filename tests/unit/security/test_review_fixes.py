@@ -165,7 +165,7 @@ def test_nonce_detected_in_trusted_content(security_ctx):
         )
         security_ctx.taint_tracker.register_pending("t3", record)
         return await mw.post_tool_use_hook(
-            {"tool_name": "Read", "tool_output": f"Some content with nonce {nonce} embedded"},
+            {"tool_name": "Read", "tool_response": f"Some content with nonce {nonce} embedded"},
             tool_use_id="t3",
             context=None,
         )
@@ -191,7 +191,7 @@ def test_nonce_not_triggered_without_nonce_in_content(security_ctx):
         )
         security_ctx.taint_tracker.register_pending("t4", record)
         return await mw.post_tool_use_hook(
-            {"tool_name": "Read", "tool_output": "Normal file content without any nonce."},
+            {"tool_name": "Read", "tool_response": "Normal file content without any nonce."},
             tool_use_id="t4",
             context=None,
         )

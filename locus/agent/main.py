@@ -66,13 +66,13 @@ async def run(
                 HookMatcher(matcher="Read", hooks=[mw.pre_tool_use_hook]),
                 HookMatcher(matcher="Bash", hooks=[mw.pre_tool_use_hook]),
                 HookMatcher(matcher="WebFetch", hooks=[mw.pre_tool_use_hook]),
+                HookMatcher(matcher="Write|Edit|MultiEdit|NotebookEdit", hooks=[mw.pre_write_hook]),
                 HookMatcher(matcher="Read", hooks=[collector.hook]),
             ],
             "PostToolUse": [
-                HookMatcher(matcher="Read", hooks=[mw.post_tool_use_hook]),
-                HookMatcher(matcher="Bash", hooks=[mw.post_tool_use_hook]),
-                HookMatcher(matcher="WebFetch", hooks=[mw.post_tool_use_hook]),
-                HookMatcher(matcher="Write", hooks=[mw.post_write_hook]),
+                # No matcher: every tool's output is scanned for the session nonce.
+                HookMatcher(matcher=None, hooks=[mw.post_tool_use_hook]),
+                HookMatcher(matcher="Write|Edit|MultiEdit", hooks=[mw.post_write_hook]),
             ],
         }
     else:

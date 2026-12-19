@@ -107,8 +107,16 @@ All path arguments are validated before any file I/O:
    `archived/`, `.sig/`, and `.security/` are read-only via MCP. The first three
    are managed by the pipeline; `.sig/` and `.security/` contain signature sidecars
    and key material that agents must never forge or overwrite directly.
-4. **Reject writes to binary files** — only `.md`, `.txt`, `.json`, `.yaml`,
+4. **Reject writes to security material** — `locus-security.yaml` at the
+   palace root and, under `--security`, the configured key store wherever it is.
+5. **Reject writes to binary files** — only `.md`, `.txt`, `.json`, `.yaml`,
    and `.yml` extensions are permitted for writes.
+6. **Reject reads of key material** — `memory_read`, `memory_list`,
+   `memory_batch` and `memory_search` refuse `.security/` at any depth, any
+   `*.pem` or `*.key` file, and the configured key store.
+7. **Contain search** — the recall index follows symlinked directories, so
+   `memory_search` drops any hit whose resolved path is outside the palace
+   root, the same rule `memory_read` applies.
 
 ---
 

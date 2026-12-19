@@ -14,3 +14,32 @@ def slug_from_path(p: Path) -> str:
     Example: ``/home/user/git/myproject`` → ``-home-user-git-myproject``
     """
     return str(p).replace("/", "-")
+
+
+# Name of the security policy file at a palace root.
+SECURITY_CONFIG_NAME = "locus-security.yaml"
+
+
+def protected_path_reason(target: Path, palace_root: Path, key_store_path: Path | None) -> str | None:
+    """Return why ``target`` is security material an agent may not write, or None.
+
+    ``target`` must already be resolved. Protected: anything under a ``.sig``
+    or ``.security`` directory inside the palace, the configured key store
+    wherever it lives, and ``locus-security.yaml`` at the palace root.
+    """
+    root = palace_root.resolve()
+    if key_store_path is not None:
+        try:
+            target.relative_to(key_store_path.resolve())
+            return "writes to the key store are not permitted"
+        except ValueError:
+            pass
+    try:
+        rel = target.relative_to(root)
+    except ValueError:
+        return None
+    if any(part in (".sig", ".security") for part in rel.parts[:-1]):
+        return "writes to signature sidecars or key material are not permitted"
+    if rel.parts == (SECURITY_CONFIG_NAME,):
+        return f"writes to {SECURITY_CONFIG_NAME} (the security policy) are not permitted"
+    return None

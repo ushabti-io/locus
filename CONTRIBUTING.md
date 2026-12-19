@@ -456,12 +456,21 @@ The most significant design risk in the security system is **taint laundering**:
 that has processed compromised content writes it to a palace file, which the system then
 auto-signs as `[TRUSTED]`. Future sessions read that file as operator-authorized.
 
-The defense is two-layered:
-1. `auto_sign_writes` defaults to `False` — operators must explicitly opt in
-2. `TaintTracker.session_tainted` is a one-way latch — once any TAINTED content is
-   processed, `post_write_hook` suppresses auto-signing for the rest of the session
+The defense is layered:
+1. `auto_sign_writes` defaults to `False` in code. Note that the packaged
+   template (`templates/locus-security.yaml`) sets it to `true`, so operators who
+   run `init-config` are opted in.
+2. `TaintTracker` keeps two one-way latches. `session_tainted` is set on nonce
+   detection or a CRITICAL-boundary violation; `session_untrusted` is set when any
+   unverified content enters the session (unsigned reads, Bash or Grep output,
+   reads outside the palace). Either one makes `post_write_hook` suppress
+   auto-signing for the rest of the session.
+3. The MCP server's `_SecurityVerifier.served_unverified` latch does the same per
+   server process for `memory_write`.
+4. Session logs and `_metrics/` are never auto-signed.
 
-**Never add a mechanism to clear or reset `session_tainted`** within a session.
+**Never add a mechanism to clear or reset `session_tainted`, `session_untrusted`
+or `served_unverified`** within a session.
 The only safe reset is starting a fresh session.
 
 ### Key management
