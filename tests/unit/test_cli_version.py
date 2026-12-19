@@ -6,7 +6,6 @@ import importlib.metadata
 import subprocess
 import sys
 
-import pytest
 
 _VERSION = importlib.metadata.version("locus-mcp")
 

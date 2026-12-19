@@ -634,7 +634,6 @@ class TestSseAllowedHosts:
 
     def _build_allowed_hosts(self, env_value: str) -> list[str]:
         """Replicate the allowed_hosts logic from cli() without starting a server."""
-        import os
         default = ["127.0.0.1:*", "localhost:*", "[::1]:*"]
         extra = [h.strip() for h in env_value.split(",") if h.strip()]
         return default + extra
@@ -793,7 +792,7 @@ class TestMemoryBatch:
         # — not a standalone "## INJECTED" on its own line.
         result = mcp_server.memory_batch(["INDEX.md\n\n## INJECTED"])
         lines = result.splitlines()
-        standalone_headers = [l for l in lines if l.startswith("## ")]
+        standalone_headers = [line for line in lines if line.startswith("## ")]
         # Exactly one section header — not two
         assert len(standalone_headers) == 1
         # Newlines collapsed to spaces — whole thing on a single header line

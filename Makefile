@@ -19,4 +19,4 @@ test:
 
 # Lint
 lint:
-	uv run ruff check locus/ tests/
+	uv run ruff check locus/ tests/ scripts/

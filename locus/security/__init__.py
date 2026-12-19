@@ -21,6 +21,18 @@ from .taint import TaintTracker
 
 from locus.utils import slug_from_path as _slug_from_path
 
+__all__ = [
+    "AuditEntry",
+    "SecurityContext",
+    "SecurityMiddleware",
+    "TaintTracker",
+    "build_security_context",
+    "generate_session_nonce",
+    "inject_security_context",
+    "load_keystore",
+    "load_security_config",
+]
+
 
 def build_security_context(palace_root: Path) -> SecurityContext:
     """Load config, keys, and generate session nonce for a palace root.

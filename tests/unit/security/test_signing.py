@@ -77,7 +77,6 @@ def test_verify_retired_key_still_works(palace, keypair):
     sign_file(target, palace, keypair)
 
     # Create a new active key, retire the old one
-    from locus.security.keys import KeyPair
     new_kp = generate_keypair(key_id="new-key")
     store_with_retired = KeyStore(
         active=new_kp,

@@ -6,7 +6,6 @@ from pathlib import Path
 from locus.security.config import (
     CriticalityLevel,
     load_security_config,
-    SecurityConfig,
 )
 
 

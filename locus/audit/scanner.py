@@ -10,7 +10,7 @@ import re
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 
-from .model import RoomSignals, RoomResult, AuditSummary
+from .model import RoomSignals
 
 
 def _count_lines(path: Path) -> int:

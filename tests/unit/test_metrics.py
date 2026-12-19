@@ -5,7 +5,6 @@ consumed by the feedback skill (#14).
 """
 
 import json
-import tempfile
 from pathlib import Path
 
 import pytest

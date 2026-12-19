@@ -1,7 +1,6 @@
 """Tests for locus.security.keys — keypair generation, save/load, rotation."""
 
 import pytest
-from pathlib import Path
 
 from locus.security.keys import generate_keypair, save_keypair, load_keystore, rotate_keypair
 
