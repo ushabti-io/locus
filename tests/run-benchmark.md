@@ -8,7 +8,7 @@ or navigation skill.
 
 ## Query Set
 
-15 queries across three types. IDs are stable — use them in results files.
+16 queries across four types (A1-A5, B1-B5, C1-C3, D1-D3). IDs are stable — use them in results files.
 
 ### Type A: Specific fact lookup
 Single answer, lives in one file. Tests retrieval precision.
@@ -65,7 +65,7 @@ locus --palace tests/fixtures/palace \
       --metrics-file tests/results/<RUN_DATE>-palace-<ID>.json
 
 # Flat run (agent loads flat/MEMORY.md, no palace navigation)
-locus --palace tests/fixtures/flat \
+locus --palace tests/fixtures/flat-palace \
       --task "<query text>" \
       --metrics-file tests/results/<RUN_DATE>-flat-<ID>.json
 ```
@@ -88,7 +88,7 @@ For each query:
 1. Note the query ID and text.
 2. **Palace run:** Starting only with INDEX.md, navigate to the relevant room(s).
    Record every file you read and its line count.
-3. **Flat run:** Load `tests/fixtures/flat/MEMORY.md` (184 lines, always full).
+3. **Flat run:** Load `tests/fixtures/flat-palace/MEMORY.md` (184 lines, always full).
    Note that retrieval depth is always 1.
 4. For both runs: score answer quality (see below).
 5. Record in a results file (see template below).
