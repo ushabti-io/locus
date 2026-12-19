@@ -267,11 +267,14 @@ locus lint  --root docs --fix            # add inferable fields, rewrite nothing
 locus index --root docs --check          # exit 1 when a generated index drifted
 ```
 
+Against a small OKF bundle, with one root the paths print relative to it:
+
 ```
-docs/runbooks/valve-chatter.md: error [okf.type-missing] frontmatter has no non-empty type (fix: add type: Runbook)
-docs/log.md: error [okf.log-order] entries run oldest first: 2026-05-09 follows 2026-05-01
-docs/reference/platform.md: warning [locus.size-limit] 214 lines exceeds the 200-line soft limit for a specialty file
-2 error(s), 1 warning(s), 1 fixable
+$ locus lint --root docs --type-map runbooks=Runbook
+log.md: error [okf.log-order] entries run oldest first: 2026-05-09 follows 2026-05-01
+reference/platform.md: error [okf.verified-actor] verified entry 1 is not a mapping with a by
+runbooks/valve-chatter.md: error [okf.frontmatter-missing] no frontmatter; OKF requires at least a type (fix: add type: Runbook)
+3 error(s), 0 warning(s), 1 fixable
 ```
 
 ### lint
@@ -284,6 +287,7 @@ docs/reference/platform.md: warning [locus.size-limit] 214 lines exceeds the 200
 | `--fix` | off | Add inferable fields. Never rewrites an existing key |
 | `--type-map DIR=TYPE` | none | Infer this OKF type under DIR; repeatable |
 | `--archive-glob GLOB` | none | Paths that should carry `status: deprecated`; repeatable |
+| `--kind` | `auto` | Force `okf`, `palace`, or `memory` classification |
 | `--json` | off | Print a JSON report instead of text |
 
 Rules split in two. `okf.*` checks what the specification requires: a parseable
@@ -320,7 +324,9 @@ directory in section 8 form (`* [Title](path) - description`, with
 50-line routing table `INDEX.md`, and a Claude Code memory directory gets a
 `MEMORY.md` of one `- [Title](file.md) - description` line per topic file.
 Output is deterministic, so `--check` is a byte comparison, and only index
-files are ever written.
+files are ever written. A palace that already uses sub-indices
+(`global/INDEX.md`, `projects/<name>/INDEX.md`) is not generated yet:
+`locus index` refuses it with exit 1 rather than flatten its root index.
 
 Configure both from one `.locus.toml`:
 

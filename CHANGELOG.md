@@ -19,6 +19,22 @@ Fixes from the December 2026 claims review, where the code did not do what
 - `fix(agent)`: under `--security`, Write, Edit, MultiEdit and NotebookEdit calls targeting `.sig/`, `.security/`, the key store or `locus-security.yaml` are denied. Bash is still not path-guarded; this is documented.
 - `docs`: corrected `docs/security.md`, the `locus-security` skill, README, CONTRIBUTING, architecture, onboarding and `spec/mcp-server.md` to match (seven hard rules, the real SECURITY CONTEXT header, conditional auto-signing, `init-config`, the `memory_write` boundary not yet enforced).
 
+### lint and index fixes
+
+Fixes from the December 2026 claims review, where `locus lint`, `locus index`
+and the recall frontmatter parser did not do what `spec/` promised:
+
+- `fix(conform)`: `locus lint --fix` no longer rewrites a CRLF file with LF line endings. Files are read and written without newline translation, so only the inserted line changes.
+- `fix(conform)`: `--fix` no longer inserts a second `type:` when the key is present but empty, and an empty `type:` or `status:` is no longer reported as fixable. Present but empty keys are left for a human, as `--fix` never rewrites an existing key.
+- `fix(recall)`: the frontmatter parser now reads flow mappings (`generated: { by: x }`, `verified: [{by: human:a}]`) as mappings, so lint checks them and `--fix` can fill `generated.at` in flow style. Commas inside quotes no longer split a flow list.
+- `fix(recall)`: the trust tier now accepts the `verified` shapes lint accepts. A bare `verified:` mapping ranks as reviewed instead of `unverified`; a bare string such as `verified: human:alice`, which lint rejects, no longer ranks as `human-reviewed`. An existing recall index picks this up when a file changes, or for every file with `locus recall --refresh`.
+- `fix(conform)`: `locus index` refuses a palace that uses sub-indices (`global/INDEX.md`, `projects/<name>/INDEX.md`) with exit 1 instead of overwriting its root `INDEX.md` with a flat room table. Generating sub-indices is not supported yet.
+- `fix(conform)`: a room's frontmatter `description` is used whole in `INDEX.md` instead of being cut to one sentence and 120 characters. The first-sentence fallback no longer breaks on `e.g.`, `i.e.`, `etc.` or `vs.`.
+- `fix(conform)`: the existing root `INDEX.md` is read with an exact, case-sensitive name match, so an OKF `index.md` is never mistaken for it on macOS or Windows.
+- `fix(scaffold)`: `example-palace/INDEX.md`, which `locus init` copies, now matches `locus index` output, so a fresh palace passes `locus index --check`.
+- `feat(conform)`: `locus lint --kind okf|palace|memory` overrides root detection, as the spec already said it did.
+- `docs`: `spec/lint-and-index.md`, `spec/size-limits.md`, `spec/index-format.md` and `spec/recall.md` now match the code: `okf.index-entry` descriptions are optional, `okf.log-heading` checks `##` headings, `MEMORY.md` has a 150/200 limit, and the canonical fact file limit is a guideline lint cannot enforce. The README sample `locus lint` output is now real output, and the `locus-palace-init` and `locus-consolidate` skills describe room descriptions and sub-indexed palaces correctly.
+
 ### `locus lint` and `locus index`: OKF conformance and generated indexes
 
 Two commands that make an OKF bundle, a palace, or a Claude Code memory
