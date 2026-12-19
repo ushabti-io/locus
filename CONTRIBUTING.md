@@ -106,7 +106,7 @@ locus/
     nonce.py        Per-session HMAC-SHA256 nonce, system prompt injection
     taint.py        TaintLevel, TaintTracker (session_tainted latch), classify_content()
     middleware.py   SecurityContext, SecurityMiddleware (Pre/PostToolUse hooks)
-    main.py         CLI (locus-security): init-keys, sign-all, verify-all, rotate-keys
+    main.py         CLI (locus-security): init-config, init-keys, sign-all, verify-all, rotate-keys
     __init__.py     Public API: build_security_context()
   scaffold.py     Packaged templates/ and example-palace/, and `locus init`
   utils.py        Shared utilities — slug_from_path()
@@ -421,7 +421,7 @@ These are load-bearing — do not work around them:
 | `session_tainted` is a one-way latch | A compromised session cannot un-taint itself | `taint.py` — no `clear_tainted()` method exists by design |
 | `auto_sign_writes` defaults to `False` | Prevents taint laundering by default | `config.py` `SigningConfig` |
 | Security is opt-in (`--security` flag) | Existing palace users are unaffected | `main.py` and `locus/agent/main.py` |
-| `_slug_from_path` lives in `locus/utils.py` | `security/` must not depend on `mcp/` | `locus/utils.py` `slug_from_path()` |
+| `slug_from_path` lives in `locus/utils.py` | `security/` must not depend on `mcp/`, and every palace slug must be computed the same way | `locus/utils.py` `slug_from_path()`, used by `security/__init__.py`, `security/signing.py` and `mcp/palace.py` |
 | Recall index lives in the XDG cache, never inside a root | Derived, disposable data must not pollute a palace or a repo | `locus/recall/config.py` `default_index_path()` |
 | `locus/recall/` and `locus/cli.py` import only the standard library | A per-prompt hook must start in well under a second | `locus/cli.py` dispatches before the SDK import |
 
@@ -435,20 +435,22 @@ Changes here require extra care.
 ### Module layout and dependency order
 
 ```
-locus/utils.py          ← no locus dependencies
-locus/security/config.py   ← imports yaml only
-locus/security/keys.py     ← imports cryptography
-locus/security/signing.py  ← imports keys, yaml
-locus/security/nonce.py    ← imports hashlib, secrets
-locus/security/taint.py    ← imports config, signing
-locus/security/middleware.py ← imports all of the above
-locus/security/__init__.py   ← public API
-locus/mcp/palace.py      ← imports locus.utils
-locus/mcp/server.py      ← imports locus.security (optional)
+locus/utils.py               ← no locus dependencies
+locus/security/config.py     ← imports yaml only
+locus/security/keys.py       ← imports cryptography
+locus/security/signing.py    ← imports keys, locus.utils, cryptography, yaml
+locus/security/nonce.py      ← imports signing, keys, hmac, hashlib, base64, secrets
+locus/security/taint.py      ← imports config, signing
+locus/security/middleware.py ← imports config, keys, signing, taint, locus.utils (not nonce)
+locus/security/__init__.py   ← public API: config, keys, middleware, nonce, taint, locus.utils
+locus/mcp/palace.py          ← imports locus.utils
+locus/mcp/server.py          ← imports locus.mcp.palace, locus.recall, locus.utils;
+                               locus.security lazily, only under --security
 ```
 
 `security/` must not import from `mcp/`. If a utility is needed by both, it belongs in
-`locus/utils.py`. This was corrected in v0.9.0 (the `_slug_from_path` extraction).
+`locus/utils.py`. `slug_from_path` moved there in v0.9.0; `security/signing.py` kept a
+private copy until 0.11.0 and now uses the shared one too.
 
 ### The taint laundering threat
 
@@ -494,13 +496,19 @@ files signed by the previous key.
 
 ### Sidecar signature format
 
-Signatures are stored as YAML in `.sig/<palace-relative-path>.sig`:
+Signatures are stored as YAML in a `.sig/` directory next to the signed file,
+`<dir>/.sig/<filename>.sig` (so `global/networking/networking.md` is signed in
+`global/networking/.sig/networking.md.sig`). Keys are written in sorted order:
 
 ```yaml
-protocol: locus-sig-v1
+# Locus signature sidecar — do not edit manually
+content_sha256: <sha256 hex of the normalized content>
 key_id: locus-2026-03-11
-signed_at: 2026-03-11T12:00:00+00:00
-signature: <base64-encoded Ed25519 signature>
+palace_slug: -home-user-locus
+protocol: locus-sig-v1
+rel_path: global/networking/networking.md
+signature_b64: <URL-safe base64 Ed25519 signature>
+signed_at: '2026-03-11T12:00:00+00:00'
 ```
 
 The canonical payload signed is:

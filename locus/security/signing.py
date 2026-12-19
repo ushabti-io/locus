@@ -19,6 +19,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 )
 from cryptography.hazmat.primitives.serialization import load_der_public_key
 
+from locus.utils import slug_from_path
+
 from .keys import KeyPair, KeyStore
 
 log = logging.getLogger("locus.security.signing")
@@ -47,10 +49,6 @@ class VerificationResult:
     # The content hash the signature covers (set only when trusted), so a
     # caller can bind what it serves to the exact bytes that were verified.
     content_sha256: str | None = None
-
-
-def _slug_from_path(p: Path) -> str:
-    return str(p).replace("/", "-")
 
 
 def _normalize(content: str) -> bytes:
@@ -99,7 +97,7 @@ def sign_file(path: Path, palace_root: Path, keypair: KeyPair) -> FileSignature:
     content = path.read_text(encoding="utf-8")
     sha256 = _content_sha256(content)
     rel_path = str(path.relative_to(palace_root))
-    palace_slug = _slug_from_path(palace_root)
+    palace_slug = slug_from_path(palace_root)
     signed_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
 
     payload = _canonical_payload(_PROTOCOL, palace_slug, rel_path, signed_at, sha256)
@@ -207,7 +205,7 @@ def verify_file(path: Path, palace_root: Path, keystore: KeyStore) -> Verificati
     # host path of the palace, so comparing it would invalidate every
     # signature the moment a palace is moved or mounted at another prefix.
     # The path binding above is what stops relocation inside a palace.
-    palace_slug = raw.get("palace_slug", _slug_from_path(palace_root))
+    palace_slug = raw.get("palace_slug", slug_from_path(palace_root))
     rel_path = actual_rel_path
     signed_at = raw.get("signed_at", "")
     sig_b64 = raw.get("signature_b64", "")

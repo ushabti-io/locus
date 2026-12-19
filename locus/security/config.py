@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 from typing import Any
 
 import yaml
+
+log = logging.getLogger("locus.security.config")
 
 
 class CriticalityLevel(str, Enum):
@@ -26,8 +29,11 @@ class EnforcementRule:
 
 @dataclass
 class BoundaryConfig:
+    # There is deliberately no ``memory_write`` boundary: write policy is
+    # ``signing.auto_sign_writes`` plus the path guards, and a criticality
+    # level for writes was parsed but never enforced.  Older config files
+    # that still set it load fine; the key is ignored.
     memory_read: CriticalityLevel = CriticalityLevel.AUDITED
-    memory_write: CriticalityLevel = CriticalityLevel.CRITICAL
     tool_output: CriticalityLevel = CriticalityLevel.AUDITED
     user_input: CriticalityLevel = CriticalityLevel.PERMISSIVE
     external_data: CriticalityLevel = CriticalityLevel.CRITICAL
@@ -105,9 +111,14 @@ def load_security_config(palace_root: Path) -> SecurityConfig | None:
     key_store_path = (palace_root / key_store_rel).resolve()
 
     boundaries_raw = raw.get("boundaries", {})
+    if "memory_write" in boundaries_raw:
+        log.debug(
+            "%s: boundaries.memory_write is ignored (writes are governed by "
+            "signing.auto_sign_writes and the path guards)",
+            config_path,
+        )
     boundaries = BoundaryConfig(
         memory_read=_parse_criticality(boundaries_raw.get("memory_read", "AUDITED")),
-        memory_write=_parse_criticality(boundaries_raw.get("memory_write", "CRITICAL")),
         tool_output=_parse_criticality(boundaries_raw.get("tool_output", "AUDITED")),
         user_input=_parse_criticality(boundaries_raw.get("user_input", "PERMISSIVE")),
         external_data=_parse_criticality(boundaries_raw.get("external_data", "CRITICAL")),

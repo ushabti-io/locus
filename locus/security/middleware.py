@@ -21,10 +21,10 @@ from .taint import TaintLevel, TaintRecord, TaintTracker
 
 log = logging.getLogger("locus.security.middleware")
 
-# Tool name → boundary name mapping
+# Tool name → boundary name mapping.  Write has no boundary: write policy is
+# auto-signing plus the pre-write path guard, not a criticality level.
 _TOOL_BOUNDARY: dict[str, str] = {
     "Read": "memory_read",
-    "Write": "memory_write",
     "Bash": "tool_output",
     "WebFetch": "external_data",
     "WebSearch": "external_data",
