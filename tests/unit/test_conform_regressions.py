@@ -268,3 +268,19 @@ class TestPalaceIndexReadIsCaseExact:
         content = generate.render_palace_index(root)
         assert "Borrowed" not in content
         assert content.startswith("# Palace\n")
+
+
+class TestScaffoldIndexIsCurrent:
+    def test_locus_init_palace_passes_index_check(self, tmp_path: Path) -> None:
+        from locus.conform.main import index_main
+        from locus.scaffold import init_main
+
+        palace = tmp_path / "palace"
+        assert init_main([str(palace)]) == 0
+        assert index_main(["--root", str(palace), "--check"]) == 0
+
+    def test_shipped_example_palace_passes_index_check(self) -> None:
+        from locus.conform.main import index_main
+        from locus.scaffold import template_path
+
+        assert index_main(["--root", str(template_path("example-palace")), "--check"]) == 0
