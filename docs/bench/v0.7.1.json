@@ -1,5 +1,7 @@
 {
   "version": "0.7.1",
+  "reconstructed": true,
+  "note": "Not a saved run: added in the v0.8.0 release commit (#40) with the numbers generate-charts.py hard-coded as its fallback, labelled there as a 2026-03-02 baseline. No raw output from that run is in the repo, and the timestamp is a placeholder.",
   "timestamp": "2026-03-02T00:00:00+00:00",
   "overall": {
     "passed": 40,

@@ -1,0 +1,612 @@
+{
+  "timestamp": "2026-12-19T16:04:13.911888+00:00",
+  "environment": {
+    "os": "Linux-6.18.44-fc-v3140-x86_64-with-glibc2.39",
+    "python": "3.13.18",
+    "sqlite": "3.53.1",
+    "fts5": true,
+    "ripgrep": true,
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+    "cpu_count": 4,
+    "locus_version": "0.10.0",
+    "git_commit": "f05c184"
+  },
+  "method": {
+    "lines": "newline count of every tool response in the path",
+    "found": "known answer string appears in any response (substring check)",
+    "palace/flat": "scripted paths written with knowledge of where the answer is",
+    "*_search": "memory_search(question verbatim), then memory_read of the top hit",
+    "latency_ms": "single pass, includes MCP stdio round trips; not a latency benchmark"
+  },
+  "summary": {
+    "all": {
+      "palace": {
+        "lines_total": 813,
+        "lines_avg": 90.3,
+        "chars_total": 35728,
+        "calls_avg": 3.22,
+        "found": 9,
+        "count": 9
+      },
+      "flat": {
+        "lines_total": 1719,
+        "lines_avg": 191.0,
+        "chars_total": 87030,
+        "calls_avg": 2.0,
+        "found": 8,
+        "count": 9
+      },
+      "palace_search": {
+        "lines_total": 571,
+        "lines_avg": 63.4,
+        "chars_total": 31088,
+        "calls_avg": 2.0,
+        "found": 8,
+        "count": 9
+      },
+      "flat_search": {
+        "lines_total": 1676,
+        "lines_avg": 186.2,
+        "chars_total": 87382,
+        "calls_avg": 2.0,
+        "found": 8,
+        "count": 9
+      },
+      "lines_saved_pct": 52.7,
+      "chars_saved_pct": 58.9
+    },
+    "specific": {
+      "palace": {
+        "lines_total": 607,
+        "lines_avg": 86.7,
+        "chars_total": 26263,
+        "calls_avg": 3.0,
+        "found": 7,
+        "count": 7
+      },
+      "flat": {
+        "lines_total": 1337,
+        "lines_avg": 191.0,
+        "chars_total": 67690,
+        "calls_avg": 2.0,
+        "found": 7,
+        "count": 7
+      },
+      "palace_search": {
+        "lines_total": 478,
+        "lines_avg": 68.3,
+        "chars_total": 26529,
+        "calls_avg": 2.0,
+        "found": 7,
+        "count": 7
+      },
+      "flat_search": {
+        "lines_total": 1302,
+        "lines_avg": 186.0,
+        "chars_total": 67891,
+        "calls_avg": 2.0,
+        "found": 7,
+        "count": 7
+      },
+      "lines_saved_pct": 54.6,
+      "chars_saved_pct": 61.2
+    },
+    "session": {
+      "palace": {
+        "lines_total": 54,
+        "lines_avg": 54.0,
+        "chars_total": 1938,
+        "calls_avg": 4.0,
+        "found": 1,
+        "count": 1
+      },
+      "flat": {
+        "lines_total": 191,
+        "lines_avg": 191.0,
+        "chars_total": 9670,
+        "calls_avg": 2.0,
+        "found": 0,
+        "count": 1
+      },
+      "palace_search": {
+        "lines_total": 28,
+        "lines_avg": 28.0,
+        "chars_total": 1343,
+        "calls_avg": 2.0,
+        "found": 1,
+        "count": 1
+      },
+      "flat_search": {
+        "lines_total": 186,
+        "lines_avg": 186.0,
+        "chars_total": 9672,
+        "calls_avg": 2.0,
+        "found": 0,
+        "count": 1
+      },
+      "lines_saved_pct": 71.7,
+      "chars_saved_pct": 80.0
+    },
+    "broad": {
+      "palace": {
+        "lines_total": 152,
+        "lines_avg": 152.0,
+        "chars_total": 7527,
+        "calls_avg": 4.0,
+        "found": 1,
+        "count": 1
+      },
+      "flat": {
+        "lines_total": 191,
+        "lines_avg": 191.0,
+        "chars_total": 9670,
+        "calls_avg": 2.0,
+        "found": 1,
+        "count": 1
+      },
+      "palace_search": {
+        "lines_total": 65,
+        "lines_avg": 65.0,
+        "chars_total": 3216,
+        "calls_avg": 2.0,
+        "found": 0,
+        "count": 1
+      },
+      "flat_search": {
+        "lines_total": 188,
+        "lines_avg": 188.0,
+        "chars_total": 9819,
+        "calls_avg": 2.0,
+        "found": 1,
+        "count": 1
+      },
+      "lines_saved_pct": 20.4,
+      "chars_saved_pct": 22.2
+    },
+    "one_session_distinct_calls": {
+      "palace": {
+        "lines": 234,
+        "calls": 7
+      },
+      "flat": {
+        "lines": 191,
+        "calls": 2
+      }
+    }
+  },
+  "scenarios": [
+    {
+      "id": "k3s-postgres",
+      "kind": "specific",
+      "question": "How do you configure K3s with external PostgreSQL?",
+      "answer": "--datastore-endpoint",
+      "palace": {
+        "lines": 94,
+        "chars": 5059,
+        "calls": 3,
+        "found": true,
+        "files_read": [
+          "projects/homelab-iac/technical-gotchas.md"
+        ],
+        "latency_ms": 24.8
+      },
+      "flat": {
+        "lines": 191,
+        "chars": 9670,
+        "calls": 2,
+        "found": true,
+        "files_read": [
+          "MEMORY.md"
+        ],
+        "latency_ms": 10.7
+      },
+      "palace_search": {
+        "lines": 75,
+        "chars": 4940,
+        "calls": 2,
+        "found": true,
+        "files_read": [
+          "projects/homelab-iac/technical-gotchas.md"
+        ],
+        "latency_ms": 21.9,
+        "found_in_search_output": true
+      },
+      "flat_search": {
+        "lines": 186,
+        "chars": 9708,
+        "calls": 2,
+        "found": true,
+        "files_read": [
+          "MEMORY.md"
+        ],
+        "latency_ms": 14.1,
+        "found_in_search_output": true
+      }
+    },
+    {
+      "id": "grafana-version",
+      "kind": "specific",
+      "question": "What version of Grafana is deployed?",
+      "answer": "12.3.3",
+      "palace": {
+        "lines": 85,
+        "chars": 3335,
+        "calls": 3,
+        "found": true,
+        "files_read": [
+          "projects/homelab-iac/platform-services.md"
+        ],
+        "latency_ms": 9.3
+      },
+      "flat": {
+        "lines": 191,
+        "chars": 9670,
+        "calls": 2,
+        "found": true,
+        "files_read": [
+          "MEMORY.md"
+        ],
+        "latency_ms": 5.9
+      },
+      "palace_search": {
+        "lines": 64,
+        "chars": 2963,
+        "calls": 2,
+        "found": true,
+        "files_read": [
+          "projects/homelab-iac/platform-services.md"
+        ],
+        "latency_ms": 8.3,
+        "found_in_search_output": false
+      },
+      "flat_search": {
+        "lines": 186,
+        "chars": 9700,
+        "calls": 2,
+        "found": true,
+        "files_read": [
+          "MEMORY.md"
+        ],
+        "latency_ms": 8.3,
+        "found_in_search_output": false
+      }
+    },
+    {
+      "id": "1password-vip",
+      "kind": "specific",
+      "question": "What is the 1Password Connect VIP address?",
+      "answer": "192.168.2.72",
+      "palace": {
+        "lines": 82,
+        "chars": 3070,
+        "calls": 3,
+        "found": true,
+        "files_read": [
+          "projects/homelab-iac/homelab-iac.md"
+        ],
+        "latency_ms": 8.9
+      },
+      "flat": {
+        "lines": 191,
+        "chars": 9670,
+        "calls": 2,
+        "found": true,
+        "files_read": [
+          "MEMORY.md"
+        ],
+        "latency_ms": 5.7
+      },
+      "palace_search": {
+        "lines": 75,
+        "chars": 4920,
+        "calls": 2,
+        "found": true,
+        "files_read": [
+          "projects/homelab-iac/technical-gotchas.md"
+        ],
+        "latency_ms": 8.9,
+        "found_in_search_output": true
+      },
+      "flat_search": {
+        "lines": 186,
+        "chars": 9699,
+        "calls": 2,
+        "found": true,
+        "files_read": [
+          "MEMORY.md"
+        ],
+        "latency_ms": 8.2,
+        "found_in_search_output": false
+      }
+    },
+    {
+      "id": "metallb-pool",
+      "kind": "specific",
+      "question": "What IP pool does MetalLB use?",
+      "answer": "192.168.2.201-250",
+      "palace": {
+        "lines": 85,
+        "chars": 3335,
+        "calls": 3,
+        "found": true,
+        "files_read": [
+          "projects/homelab-iac/platform-services.md"
+        ],
+        "latency_ms": 8.6
+      },
+      "flat": {
+        "lines": 191,
+        "chars": 9670,
+        "calls": 2,
+        "found": true,
+        "files_read": [
+          "MEMORY.md"
+        ],
+        "latency_ms": 5.8
+      },
+      "palace_search": {
+        "lines": 64,
+        "chars": 3024,
+        "calls": 2,
+        "found": true,
+        "files_read": [
+          "projects/homelab-iac/platform-services.md"
+        ],
+        "latency_ms": 8.6,
+        "found_in_search_output": true
+      },
+      "flat_search": {
+        "lines": 186,
+        "chars": 9706,
+        "calls": 2,
+        "found": true,
+        "files_read": [
+          "MEMORY.md"
+        ],
+        "latency_ms": 7.9,
+        "found_in_search_output": false
+      }
+    },
+    {
+      "id": "pg-checkpoint",
+      "kind": "specific",
+      "question": "How do you speed up pg_basebackup?",
+      "answer": "--checkpoint=fast",
+      "palace": {
+        "lines": 94,
+        "chars": 5059,
+        "calls": 3,
+        "found": true,
+        "files_read": [
+          "projects/homelab-iac/technical-gotchas.md"
+        ],
+        "latency_ms": 8.3
+      },
+      "flat": {
+        "lines": 191,
+        "chars": 9670,
+        "calls": 2,
+        "found": true,
+        "files_read": [
+          "MEMORY.md"
+        ],
+        "latency_ms": 5.7
+      },
+      "palace_search": {
+        "lines": 73,
+        "chars": 4739,
+        "calls": 2,
+        "found": true,
+        "files_read": [
+          "projects/homelab-iac/technical-gotchas.md"
+        ],
+        "latency_ms": 8.1,
+        "found_in_search_output": true
+      },
+      "flat_search": {
+        "lines": 186,
+        "chars": 9685,
+        "calls": 2,
+        "found": true,
+        "files_read": [
+          "MEMORY.md"
+        ],
+        "latency_ms": 7.6,
+        "found_in_search_output": true
+      }
+    },
+    {
+      "id": "flux-bootstrap",
+      "kind": "specific",
+      "question": "How do you rotate the Flux bootstrap secret?",
+      "answer": "kubectl patch",
+      "palace": {
+        "lines": 82,
+        "chars": 3070,
+        "calls": 3,
+        "found": true,
+        "files_read": [
+          "projects/homelab-iac/homelab-iac.md"
+        ],
+        "latency_ms": 9.9
+      },
+      "flat": {
+        "lines": 191,
+        "chars": 9670,
+        "calls": 2,
+        "found": true,
+        "files_read": [
+          "MEMORY.md"
+        ],
+        "latency_ms": 6.3
+      },
+      "palace_search": {
+        "lines": 63,
+        "chars": 2934,
+        "calls": 2,
+        "found": true,
+        "files_read": [
+          "projects/homelab-iac/homelab-iac.md"
+        ],
+        "latency_ms": 9.4,
+        "found_in_search_output": true
+      },
+      "flat_search": {
+        "lines": 186,
+        "chars": 9694,
+        "calls": 2,
+        "found": true,
+        "files_read": [
+          "MEMORY.md"
+        ],
+        "latency_ms": 8.8,
+        "found_in_search_output": true
+      }
+    },
+    {
+      "id": "keycloak-realm",
+      "kind": "specific",
+      "question": "What is the Keycloak realm name and PostgreSQL VIP?",
+      "answer": "homelab",
+      "palace": {
+        "lines": 85,
+        "chars": 3335,
+        "calls": 3,
+        "found": true,
+        "files_read": [
+          "projects/homelab-iac/platform-services.md"
+        ],
+        "latency_ms": 9.7
+      },
+      "flat": {
+        "lines": 191,
+        "chars": 9670,
+        "calls": 2,
+        "found": true,
+        "files_read": [
+          "MEMORY.md"
+        ],
+        "latency_ms": 6.1
+      },
+      "palace_search": {
+        "lines": 64,
+        "chars": 3009,
+        "calls": 2,
+        "found": true,
+        "files_read": [
+          "projects/homelab-iac/platform-services.md"
+        ],
+        "latency_ms": 10.3,
+        "found_in_search_output": true
+      },
+      "flat_search": {
+        "lines": 186,
+        "chars": 9699,
+        "calls": 2,
+        "found": true,
+        "files_read": [
+          "MEMORY.md"
+        ],
+        "latency_ms": 8.5,
+        "found_in_search_output": true
+      }
+    },
+    {
+      "id": "session-n8n",
+      "kind": "session",
+      "question": "What work was done in the most recent session?",
+      "answer": "n8n",
+      "palace": {
+        "lines": 54,
+        "chars": 1938,
+        "calls": 4,
+        "found": true,
+        "files_read": [
+          "projects/homelab-iac/sessions/2026-02-25.md"
+        ],
+        "latency_ms": 13.4
+      },
+      "flat": {
+        "lines": 191,
+        "chars": 9670,
+        "calls": 2,
+        "found": false,
+        "files_read": [
+          "MEMORY.md"
+        ],
+        "latency_ms": 6.0
+      },
+      "palace_search": {
+        "lines": 28,
+        "chars": 1343,
+        "calls": 2,
+        "found": true,
+        "files_read": [
+          "projects/homelab-iac/sessions/2026-02-25.md"
+        ],
+        "latency_ms": 8.0,
+        "found_in_search_output": true
+      },
+      "flat_search": {
+        "lines": 186,
+        "chars": 9672,
+        "calls": 2,
+        "found": false,
+        "files_read": [
+          "MEMORY.md"
+        ],
+        "latency_ms": 9.0,
+        "found_in_search_output": false
+      }
+    },
+    {
+      "id": "broad-infra",
+      "kind": "broad",
+      "question": "List K3s gotchas AND all deployed service versions.",
+      "answer": "--cluster-init",
+      "palace": {
+        "lines": 152,
+        "chars": 7527,
+        "calls": 4,
+        "found": true,
+        "files_read": [
+          "projects/homelab-iac/technical-gotchas.md",
+          "projects/homelab-iac/platform-services.md"
+        ],
+        "latency_ms": 10.9
+      },
+      "flat": {
+        "lines": 191,
+        "chars": 9670,
+        "calls": 2,
+        "found": true,
+        "files_read": [
+          "MEMORY.md"
+        ],
+        "latency_ms": 6.1
+      },
+      "palace_search": {
+        "lines": 65,
+        "chars": 3216,
+        "calls": 2,
+        "found": false,
+        "files_read": [
+          "projects/homelab-iac/homelab-iac.md"
+        ],
+        "latency_ms": 8.4,
+        "found_in_search_output": false
+      },
+      "flat_search": {
+        "lines": 188,
+        "chars": 9819,
+        "calls": 2,
+        "found": true,
+        "files_read": [
+          "MEMORY.md"
+        ],
+        "latency_ms": 8.8,
+        "found_in_search_output": false
+      }
+    }
+  ]
+}
