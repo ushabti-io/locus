@@ -9,10 +9,16 @@ information is always reachable.
 | File type | Soft limit | Hard limit | Action when exceeded |
 |---|---|---|---|
 | `INDEX.md` | 40 lines | 50 lines | Split into sub-indices per domain |
+| `MEMORY.md` (Claude Code memory index) | 150 lines | 200 lines | Move detail into topic files |
 | Room main file | 150 lines | 200 lines | Extract sections into specialty files |
 | Specialty file | 200 lines | 300 lines | Split into more granular files |
 | Session log | No limit | — | Consolidate after session ends |
 | Canonical fact file | 100 lines | 150 lines | Split by sub-topic |
+
+`locus lint` enforces every row except the last two: session logs have no
+limit, and a canonical fact file is a role rather than a path, so lint cannot
+tell one apart from a specialty file and checks it against the specialty
+limits. Treat the canonical fact file limit as a review guideline.
 
 **Why 200 lines for room main files?**
 The Claude auto-memory system truncates always-loaded files at ~200 lines.

@@ -60,16 +60,21 @@ _LIST_ITEM_RE = re.compile(r"^\s*[*+-]\s+(.*)$")
 _INDEX_ENTRY_RE = re.compile(r"^\s*\*\s+\[[^\]]*\]\([^)]+\)\s*(?:-\s+\S.*)?$")
 
 
-def lint_roots(roots: list[Path], config: ConformConfig) -> list[Violation]:
+def lint_roots(
+    roots: list[Path], config: ConformConfig, kind: str | None = None
+) -> list[Violation]:
     violations: list[Violation] = []
     for root in roots:
-        violations.extend(lint_root(root, config))
+        violations.extend(lint_root(root, config, kind))
     return violations
 
 
-def lint_root(root: Path, config: ConformConfig) -> list[Violation]:
-    """Every violation in one root, in walk order."""
-    kind = root_kind(root)
+def lint_root(root: Path, config: ConformConfig, kind: str | None = None) -> list[Violation]:
+    """Every violation in one root, in walk order.
+
+    ``kind`` overrides :func:`root_kind` detection, as ``--kind`` does.
+    """
+    kind = kind or root_kind(root)
     violations: list[Violation] = []
     for file in iter_markdown(root):
         violations.extend(lint_file(load_doc(root, file), config, kind))
@@ -321,7 +326,8 @@ def _lint_okf_index(doc: Doc) -> list[Violation]:
                 Violation(
                     doc.file,
                     "okf.index-entry",
-                    f"line {number} is not '* [Title](path) - description': {line.strip()!r}",
+                    f"line {number} is not '* [Title](path)' with an optional "
+                    f"' - description': {line.strip()!r}",
                     "warning",
                 )
             )

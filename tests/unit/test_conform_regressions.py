@@ -284,3 +284,17 @@ class TestScaffoldIndexIsCurrent:
         from locus.scaffold import template_path
 
         assert index_main(["--root", str(template_path("example-palace")), "--check"]) == 0
+
+
+class TestLintKindOverride:
+    def test_kind_palace_downgrades_missing_type(self, tmp_path: Path) -> None:
+        from locus.conform.main import lint_main
+
+        (tmp_path / "note.md").write_text("# Note\n\nBody.\n")
+        assert lint_main(["--root", str(tmp_path), "--check"]) == 1
+        assert lint_main(["--root", str(tmp_path), "--check", "--kind", "palace"]) == 0
+
+    def test_lint_root_accepts_kind(self, tmp_path: Path) -> None:
+        (tmp_path / "note.md").write_text("# Note\n\nBody.\n")
+        (violation,) = lint_root(tmp_path, ConformConfig(), "palace")
+        assert violation.severity == "warning"

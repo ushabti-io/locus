@@ -38,7 +38,8 @@ analysis = "Analysis"
 ### Root kinds
 
 Each root is classified once, and the kind decides which rules apply and which
-index file is generated. `--kind` overrides the detection.
+index file is generated. `--kind okf|palace|memory` overrides the detection,
+for `locus lint` and `locus index` alike.
 
 | Kind | Detected by | Generates |
 |---|---|---|
@@ -60,7 +61,7 @@ bundle: `index.md` at the root wins over the memory heuristic.
 
 ```sh
 locus lint [--root DIR ...] [--fix] [--check] [--strict] [--json]
-           [--type-map DIR=TYPE ...] [--archive-glob GLOB ...]
+           [--type-map DIR=TYPE ...] [--archive-glob GLOB ...] [--kind KIND]
 ```
 
 Reports and exits 0 by default. `--check` is the CI gate: it exits 1 when any
@@ -92,10 +93,10 @@ full OKF conformance.
 | `okf.verified-actor` | error | A `verified` entry with no `by`. |
 | `okf.sources-resource` | error | A `sources` entry with no `resource`. |
 | `okf.index-frontmatter` | error | `index.md` carries frontmatter; only `okf_version` is allowed, and only at a bundle root. |
-| `okf.index-entry` | warning | A list item in `index.md` that is not `* [Title](path) - description`. |
+| `okf.index-entry` | warning | A list item in `index.md` that is not a link entry, `* [Title](path)`, optionally followed by ` - description`. The description is optional because `locus index` omits it for a document that has none. |
 | `okf.log-frontmatter` | error | `log.md` carries frontmatter. |
-| `okf.log-heading` | error | A `log.md` heading that is not an ISO 8601 `YYYY-MM-DD` date. |
-| `okf.log-order` | error | `log.md` entries run oldest first. Newest first is the spec's order. |
+| `okf.log-heading` | error | A level-two (`##`) `log.md` heading that is not an ISO 8601 `YYYY-MM-DD` date. Other heading levels, such as a `# Log` title, are not checked. |
+| `okf.log-order` | error | `log.md` `##` date headings run oldest first. Newest first is the spec's order. |
 | `okf.unreadable` | error | Not readable as UTF-8. |
 
 **What is never reported.** OKF section 4.1 says a consumer "MUST NOT reject
@@ -119,12 +120,15 @@ Size limits by file class:
 | Class | Soft | Hard | Applies to |
 |---|---|---|---|
 | `INDEX.md` | 40 | 50 | every root |
-| `MEMORY.md` | 150 | 200 | every root |
+| `MEMORY.md` | 150 | 200 | every root (Claude Code truncates it past ~200 lines) |
 | Room main file | 150 | 200 | palace roots |
 | Specialty file | 200 | 300 | palace roots |
 | Session log | none | none | never limited; append-only, consolidated later |
 
-`sessions/` and `journal/` contents are episodic and exempt. Container
+`sessions/` and `journal/` contents are episodic and exempt. The canonical
+fact file limit in [`size-limits.md`](size-limits.md) (100/150) is not
+linted: a canonical fact file is a role, not a path, so lint cannot tell one
+from any other specialty file and holds it to the specialty limits. Container
 directories with no markdown of their own (`global/`, `projects/`) are not
 rooms and are exempt from the main-file rule.
 

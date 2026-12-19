@@ -3,7 +3,7 @@
 Usage
 -----
     locus lint  [--root DIR ...] [--fix] [--check] [--json] [--strict]
-                [--type-map DIR=TYPE ...] [--archive-glob GLOB ...]
+                [--type-map DIR=TYPE ...] [--archive-glob GLOB ...] [--kind KIND]
     locus index [--root DIR ...] [--check] [--json] [--kind KIND]
 
 ``lint`` reports and exits 0 by default, so it can be run for information.
@@ -40,6 +40,12 @@ def _root_arguments(parser: argparse.ArgumentParser) -> None:
         "in .locus.toml, else LOCUS_PALACE.",
     )
     parser.add_argument("--json", action="store_true", help="Print a JSON report instead of text.")
+    parser.add_argument(
+        "--kind",
+        choices=["auto", "okf", "palace", "memory"],
+        default="auto",
+        help="Override how a root is classified (default: auto).",
+    )
 
 
 def build_lint_parser() -> argparse.ArgumentParser:
@@ -89,12 +95,6 @@ def build_index_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Write nothing; exit non-zero if any index has drifted. For CI.",
     )
-    parser.add_argument(
-        "--kind",
-        choices=["auto", "okf", "palace", "memory"],
-        default="auto",
-        help="Override how a root is classified (default: auto).",
-    )
     return parser
 
 
@@ -112,7 +112,8 @@ def lint_main(argv: list[str] | None = None) -> int:
             dates = GitDates()
             for root in roots:
                 fixed.extend(fix_root(root, config, dates))
-        violations = lint_roots(roots, config)
+        kind = None if args.kind == "auto" else args.kind
+        violations = lint_roots(roots, config, kind)
     except RecallError as exc:
         print(f"locus lint: {exc}", file=sys.stderr)
         return 1
