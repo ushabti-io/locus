@@ -21,7 +21,8 @@ no second configuration.
 1. repeated `--root DIR` flags
 2. `[lint] roots = [...]`, then `[recall] roots = [...]`, in a `.locus.toml`
    found in the working directory or any parent
-3. the `LOCUS_PALACE` environment variable
+3. the `LOCUS_PALACE` environment variable, also when the `.locus.toml` has
+   neither table declaring `roots` (one holding only `archive_globs`, say)
 
 ```toml
 # .locus.toml

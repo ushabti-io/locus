@@ -39,6 +39,12 @@ Roots are resolved in this order; the first source that yields anything wins:
    or any parent (entries are relative to that file; `~` is expanded)
 3. the `LOCUS_PALACE` environment variable
 
+A `.locus.toml` that declares no `roots` (for example one holding only `[lint]`
+settings) yields nothing, so resolution moves on to `LOCUS_PALACE`. When no
+source yields roots the error names the `.locus.toml` that was found, if any.
+A `roots` entry that is present but empty or not a list of strings is an
+error, not a fallthrough.
+
 ```toml
 # .locus.toml
 [recall]

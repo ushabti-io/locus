@@ -464,6 +464,34 @@ class TestConfig:
         with pytest.raises(RecallError, match="No roots configured"):
             resolve_roots(None, cwd=tmp_path, env={})
 
+    def test_toml_without_roots_falls_through_to_env(self, tmp_path: Path) -> None:
+        # recall.md: "the first source that yields anything wins". A
+        # .locus.toml holding only lint settings yields no roots.
+        (tmp_path / ".locus.toml").write_text('[lint]\narchive_globs = ["old/**"]\n')
+        env = {"LOCUS_PALACE": str(BUNDLE)}
+        assert resolve_roots(None, cwd=tmp_path, env=env) == [BUNDLE]
+        assert resolve_roots(None, cwd=tmp_path, env=env, sections=("lint", "recall")) == [BUNDLE]
+
+    def test_toml_without_roots_and_no_env_names_the_file(self, tmp_path: Path) -> None:
+        cfg = tmp_path / ".locus.toml"
+        cfg.write_text('[lint]\narchive_globs = ["old/**"]\n')
+        with pytest.raises(RecallError) as info:
+            resolve_roots(None, cwd=tmp_path, env={}, sections=("lint", "recall"))
+        message = str(info.value)
+        assert "No roots configured" in message
+        assert str(cfg) in message
+        assert "no [lint] or [recall] table in it declares roots" in message
+
+    def test_cli_recall_with_lint_only_toml_uses_env(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+    ) -> None:
+        (tmp_path / ".locus.toml").write_text('[lint]\narchive_globs = ["old/**"]\n')
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("LOCUS_PALACE", str(BUNDLE))
+        monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+        assert main(["--json", "valve chatter"]) == 0
+        assert "irrigation-schedule.md" in capsys.readouterr().out
+
 
 # ---------------------------------------------------------------------------
 # CLI
