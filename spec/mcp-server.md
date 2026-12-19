@@ -46,7 +46,7 @@ Five tools cover the full palace lifecycle:
 | `memory_list` | `path?: str` | Markdown or file listing | Omit `path` → returns `INDEX.md` content. Pass a room path → lists files in that room. |
 | `memory_read` | `path: str` | File contents as string | Reads any file within the palace. Path is relative to the palace root. |
 | `memory_write` | `path: str`, `content: str` | Confirmation message | Atomic write. Refuses writes outside palace root or into `_metrics/`. |
-| `memory_search` | `query: str`, `path?: str` | Ranked result list | bm25 over the SQLite FTS5 index shared with `locus recall` (see `spec/recall.md`), scoped to `path`. ripgrep or Python `re` only when the Python build lacks FTS5. |
+| `memory_search` | `query: str`, `path?: str` | Ranked result list | bm25 over the SQLite FTS5 index shared with `locus recall` (see `spec/recall.md`), scoped to `path`. Falls back to a literal line search (ripgrep, else Python) when the Python build lacks FTS5 or the index cannot be opened or queried. |
 | `memory_batch` | `paths: list[str]` | Multi-file contents | Reads up to 20 files in one call. Sections separated by `---`. Errors noted inline; never raises for missing/traversal. |
 
 ### Design rationale
@@ -89,10 +89,15 @@ searching deliberately. Up to 20 hits are returned, each as:
 ```
 
 Paths are palace-relative. A query with no usable terms, or no hits, returns
-`No matches for '<query>'`; queries over 200 characters are rejected. Only when
-this Python's `sqlite3` was built without FTS5 does the tool fall back to
-ripgrep (or Python `re`), whose grep-style `path:line:text` matches come back
-in file order.
+`No matches for '<query>'`; queries over 200 characters are rejected by every
+backend. When this Python's `sqlite3` was built without FTS5, or the index
+cannot be opened or queried (a `RecallError`, for example a damaged index
+file), the tool falls back to ripgrep (or Python when `rg` is not installed).
+The fallback treats the query as one literal, case-insensitive string, skips
+the same directories the index skips (dot-directories such as `.sig/` and
+`.security/`, plus `_metrics/`, `node_modules/`, `__pycache__/`, `.venv/`), and
+returns grep-style `path:line:text` matches in file order. Under `--security`
+fallback output is tagged `[DATA]` as a whole.
 
 ---
 
@@ -216,7 +221,7 @@ requiring external databases or vector stores.
 - **Server**: `locus/mcp/server.py` (the `FastMCP` instance and all five tools)
 - **Entry point**: `locus/mcp/main.py` — CLI wrapper (`locus-mcp`)
 - **Framework**: `mcp.server.fastmcp.FastMCP` (stdio transport)
-- **Search backend**: `locus.recall` SQLite FTS5 index (bm25, ties by trust tier then `modified`); `rg` or Python `re` only without FTS5
+- **Search backend**: `locus.recall` SQLite FTS5 index (bm25, ties by trust tier then `modified`); `rg` or Python literal search when FTS5 is missing or the index fails
 
 ---
 

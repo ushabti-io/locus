@@ -567,6 +567,64 @@ class TestMemorySearchRanked:
         assert not result.startswith("1. ")
 
 
+class TestMemorySearchFallback:
+    """The rg / Python fallbacks must keep the FTS path's limits and scope."""
+
+    @pytest.fixture(autouse=True)
+    def no_fts5(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(mcp_server, "fts5_available", lambda: False)
+
+    @pytest.fixture(params=["rg", "python"])
+    def backend(self, request, monkeypatch: pytest.MonkeyPatch) -> str:
+        import shutil
+
+        if request.param == "rg":
+            if shutil.which("rg") is None:
+                pytest.skip("ripgrep not installed")
+        else:
+            def no_rg(*_a, **_kw):
+                raise FileNotFoundError("rg")
+
+            monkeypatch.setattr(mcp_server, "_search_rg", no_rg)
+        return request.param
+
+    def test_query_length_limit(self, backend: str) -> None:
+        assert "Query too long" in mcp_server.memory_search("wireguard " * 30)
+
+    def test_rg_query_too_long_directly(self, palace: Path) -> None:
+        assert "Query too long" in mcp_server._search_rg("x" * 201, palace, palace)
+
+    def test_query_is_literal(self, backend: str, palace: Path) -> None:
+        (palace / "global" / "literal.md").write_text("# L\n\nabc123 here\n")
+        assert "literal.md" not in mcp_server.memory_search("a.c1")
+        assert "literal.md" not in mcp_server.memory_search("abc\\d")
+        assert "literal.md" in mcp_server.memory_search("ABC123")
+
+    def test_skips_dirs_the_index_skips(self, backend: str, palace: Path) -> None:
+        (palace / "_metrics" / "notes.md").write_text("pelicanword in metrics\n")
+        (palace / "node_modules").mkdir()
+        (palace / "node_modules" / "readme.md").write_text("pelicanword in deps\n")
+        (palace / ".hidden").mkdir()
+        (palace / ".hidden" / "x.md").write_text("pelicanword hidden\n")
+        (palace / "global" / "keep.md").write_text("pelicanword kept\n")
+        result = mcp_server.memory_search("pelicanword")
+        assert "global/keep.md" in result
+        assert "_metrics" not in result
+        assert "node_modules" not in result
+        assert ".hidden" not in result
+
+    def test_falls_back_on_index_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from locus.recall import RecallError
+
+        monkeypatch.setattr(mcp_server, "fts5_available", lambda: True)
+
+        def broken(*_a, **_kw):
+            raise RecallError("Index query failed")
+
+        monkeypatch.setattr(mcp_server, "_recall", broken)
+        assert "networking.md:" in mcp_server.memory_search("WireGuard")
+
+
 # ---------------------------------------------------------------------------
 # CLI — SSE allowed_hosts construction
 # ---------------------------------------------------------------------------

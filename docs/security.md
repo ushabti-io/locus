@@ -301,7 +301,7 @@ locus-mcp --palace ~/.locus --security
 When `--security` is present, the MCP server:
 - Verifies signatures on `memory_read`, `memory_list` (file paths), and `memory_batch`
 - Injects `[TRUSTED]` or `[DATA]` prefix into returned content
-- Tags each `memory_search` hit `[TRUSTED]` or `[DATA]`. A hit is `[TRUSTED]` only when the file verifies *and* the recall index row it came from was built from that same signed content; a stale row (for example one left behind when a refresh lost the SQLite lock) is served as `[DATA]`. When `memory_read` is CRITICAL and unsigned reads are not allowed, an unverified hit's text is withheld. Fallback (non-FTS5) search output is tagged `[DATA]` as a whole
+- Tags each `memory_search` hit `[TRUSTED]` or `[DATA]`. A hit is `[TRUSTED]` only when the file verifies *and* the recall index row it came from was built from that same signed content; a stale row (for example one left behind when a refresh lost the SQLite lock) is served as `[DATA]`. When `memory_read` is CRITICAL and unsigned reads are not allowed, an unverified hit's text is withheld. Fallback search output (used when FTS5 is missing or the index cannot be opened or queried) is tagged `[DATA]` as a whole
 - With `auto_sign_writes: true`, signs `memory_write` results until the server has served unverified content; the write result ends `(signed)` or `(not signed: ...)`
 - Blocks `.sig/` and `.security/` directories and `locus-security.yaml` from MCP client writes
 

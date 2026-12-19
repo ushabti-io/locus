@@ -129,7 +129,7 @@ to be set explicitly — the server binds to loopback by default.
 | `memory_list` | Returns `INDEX.md` (no args) or lists a room's files |
 | `memory_read` | Reads a file in the palace (never `.security/`, `*.pem` or `*.key`) |
 | `memory_write` | Atomically writes a file (guarded — cannot write to `_metrics/`, `sessions/`, `archived/`, `.sig/`, `.security/` or `locus-security.yaml`) |
-| `memory_search` | Ranked full-text search over the shared FTS5 index (see [Recall](#recall)); ripgrep only without FTS5 |
+| `memory_search` | Ranked full-text search over the shared FTS5 index (see [Recall](#recall)); literal ripgrep search when FTS5 is missing or the index fails |
 | `memory_batch` | Reads up to 20 palace files in a single call — use for multi-room loads |
 
 Add `--security` to enable Ed25519 signature verification on reads and automatic signing on writes.

@@ -22,6 +22,7 @@ from mcp.server.fastmcp import FastMCP
 from locus.mcp.palace import assert_readable, assert_writable, safe_resolve
 from locus.recall import RecallError, fts5_available
 from locus.recall import recall as _recall
+from locus.recall.index import _SKIP_DIR_NAMES, iter_markdown
 from locus.utils import has_exact_file
 
 log = logging.getLogger("locus.mcp.server")
@@ -216,11 +217,16 @@ def memory_search(query: str, path: str = "") -> str:
     ``type: Journal`` files are included.
 
     ``path`` narrows the search to a specific room, subdirectory, or file.
-    Only when this Python's sqlite3 lacks FTS5 does the tool fall back to
-    ripgrep (or Python ``re``), whose matches come back in file order.
+    When this Python's sqlite3 lacks FTS5, or the index cannot be opened or
+    queried, the tool falls back to a literal, case-insensitive line search
+    with ripgrep (or Python when ``rg`` is not installed) over the same files
+    the index covers; those matches come back in file order.
+    Queries over 200 characters are rejected by every backend.
     """
     root = _root()
     log.debug("memory_search query=%r path=%r", query, path or "(palace root)")
+    if len(query) > _MAX_QUERY_LEN:
+        return f"Query too long ({len(query)} chars, max {_MAX_QUERY_LEN})"
     search_root = _readable(path) if path and path.strip() else root
 
     if not search_root.exists():
@@ -305,14 +311,25 @@ def _search_rg(query: str, search_root: Path, palace_root: Path) -> str:
     """Ripgrep-backed search (JSON output for unambiguous path parsing)."""
     import json as _json
 
+    if len(query) > _MAX_QUERY_LEN:
+        return f"Query too long ({len(query)} chars, max {_MAX_QUERY_LEN})"
+    # --fixed-strings: the query is natural language, not a pattern, and a
+    # regex from an MCP client is a ReDoS and error-message vector.
+    # --ignore-case matches the Python fallback.  rg
+    # already skips hidden directories (.sig/, .security/); the globs skip
+    # the tooling and pipeline directories the recall index skips too.
+    excludes = [f"--glob=!{name}" for name in sorted(_SKIP_DIR_NAMES)]
     result = subprocess.run(
         [
             "rg",
             "--type", "md",
             "--json",
+            "--fixed-strings",
+            "--ignore-case",
             "--context", "1",
             "--max-count", "5",
             "--max-filesize", "500K",
+            *excludes,
             "--", query,
             str(search_root),
         ],
@@ -389,7 +406,12 @@ def _search_python(query: str, search_root: Path, palace_root: Path) -> str:
     pattern = re.compile(re.escape(query), re.IGNORECASE)
 
     results: list[str] = []
-    md_files = sorted(search_root.rglob("*.md"))
+    # The same walk the recall index uses: no dot-directories (.sig/,
+    # .security/) and none of the tooling or pipeline directories (_metrics/).
+    if search_root.is_file():
+        md_files = [search_root] if search_root.suffix == ".md" else []
+    else:
+        md_files = list(iter_markdown(search_root))
 
     for md_file in md_files:
         if len(results) >= 20:
@@ -406,9 +428,6 @@ def _search_python(query: str, search_root: Path, palace_root: Path) -> str:
                 rel = md_file.relative_to(palace_root)
                 context_before = text_lines[i - 1] if i > 0 else ""
                 context_after = text_lines[i + 1] if i < len(text_lines) - 1 else ""
-                block = [
-                    f"{rel}:{i + 1}:{line}",
-                ]
                 if context_before:
                     results.append(f"{rel}:{i}:{context_before}")
                 results.append(f"{rel}:{i + 1}:{line}")
