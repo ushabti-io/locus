@@ -115,11 +115,15 @@ first, then by `modified`, newest first.
 
 ## Trust tier and staleness
 
-Trust tier follows OKF and is derived from the `verified` list:
+Trust tier follows OKF and is derived from the `verified` list. The accepted
+shapes are the ones `locus lint` accepts (see [`lint-and-index.md`](lint-and-index.md)):
+a list of `{by, at}` mappings, or one bare mapping. An entry that is not a
+mapping with a non-empty `by`, such as a bare `verified: human:alice` string,
+fails `okf.verified-actor` and confers no trust.
 
 | `verified` | Tier |
 |---|---|
-| absent or empty | `unverified` |
+| absent, empty, or no entry is a mapping with a `by` | `unverified` |
 | only non-human actors (`process:`, `producer/version`) | `machine-confirmed` |
 | any entry whose `by` starts with `human:` | `human-reviewed` |
 

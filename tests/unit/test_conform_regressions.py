@@ -143,3 +143,30 @@ class TestFlowMappingGenerated:
         note.write_text(f"---\ntype: Reference\n{line}\n---\nBody.\n")
         fixed = fix_text(load_doc(tmp_path, note), ConformConfig(), _FixedDates("2026-01-02"))
         assert fixed == f"---\ntype: Reference\n{expected}\n---\nBody.\n"
+
+
+class TestVerifiedShapesAgree:
+    """lint and recall accept the same ``verified`` shapes."""
+
+    CASES = [
+        # (verified block, lint passes, recall tier)
+        ("verified:\n  - by: human:alice\n", True, "human-reviewed"),
+        ("verified:\n  by: human:alice\n", True, "human-reviewed"),
+        ("verified: { by: human:alice }\n", True, "human-reviewed"),
+        ("verified:\n  - by: process:x/1\n", True, "machine-confirmed"),
+        ("verified: human:alice\n", False, "unverified"),
+        ("verified: [human:alice]\n", False, "unverified"),
+    ]
+
+    @pytest.mark.parametrize(("block", "lint_ok", "tier"), CASES)
+    def test_lint_and_recall_agree(
+        self, tmp_path: Path, block: str, lint_ok: bool, tier: str
+    ) -> None:
+        from locus.recall.index import extract_document
+
+        text = f"---\ntype: Reference\n{block}---\nBody.\n"
+        note = tmp_path / "note.md"
+        note.write_text(text)
+        lint_rules = rules(lint_root(tmp_path, ConformConfig()))
+        assert ("okf.verified-actor" not in lint_rules) is lint_ok
+        assert extract_document(tmp_path, note, text, 0.0).tier == tier

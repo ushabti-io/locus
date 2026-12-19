@@ -119,7 +119,11 @@ class TestExtraction:
         assert trust_tier([]) == "unverified"
         assert trust_tier([{"by": "process:x/1"}]) == "machine-confirmed"
         assert trust_tier([{"by": "process:x/1"}, {"by": "human:me"}]) == "human-reviewed"
-        assert trust_tier("human:me") == "human-reviewed"
+        # Same shapes lint accepts: one bare mapping counts, a bare string
+        # (which fails okf.verified-actor) does not.
+        assert trust_tier({"by": "human:me"}) == "human-reviewed"
+        assert trust_tier("human:me") == "unverified"
+        assert trust_tier(["human:me"]) == "unverified"
 
     def test_stale_rules(self) -> None:
         now = datetime(2026, 9, 7, tzinfo=UTC)

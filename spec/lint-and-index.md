@@ -101,7 +101,9 @@ full OKF conformance.
 **What is never reported.** OKF section 4.1 says a consumer "MUST NOT reject
 documents with unrecognized fields" and "MUST tolerate unknown types". Unknown
 keys and unknown `type` values therefore pass, always. `verified` is accepted
-both as a list of mappings and as one bare mapping, and `index.md` and `log.md`
+both as a list of mappings and as one bare mapping (block or flow style), the
+same shapes recall derives a trust tier from; a bare actor string such as
+`verified: human:alice` is not a mapping and fails `okf.verified-actor`, and `index.md` and `log.md`
 are exempt from the type rule: they are directory apparatus, not concepts.
 
 ### Locus rules
