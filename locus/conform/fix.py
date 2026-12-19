@@ -4,7 +4,8 @@ Three fields can be inferred without guessing at meaning:
 
 ``type``
     From ``--type-map DIR=TYPE`` or ``[lint.types]``.  The author declared the
-    mapping, so the value is theirs, not the linter's.
+    mapping, so the value is theirs, not the linter's.  Only when ``type`` is
+    absent: an empty ``type:`` is an existing key and is left for a human.
 ``generated.at``
     The date of the file's first git commit, when the file is inside a git
     repository.  Only filled into an existing ``generated`` block: a block
@@ -90,7 +91,9 @@ def fix_text(doc: Doc, config: ConformConfig, git_dates: GitDates) -> str | None
         return None
 
     text = doc.text
-    if not doc.okf_type:
+    # Presence, not truthiness: an existing but empty ``type:`` is the
+    # author's key, and inserting a second one would duplicate it.
+    if "type" not in doc.frontmatter:
         inferred = config.type_for(doc.root, doc.file)
         if inferred:
             text = insert_key(text, "type", inferred)

@@ -56,3 +56,50 @@ class TestCrlfSurvivesFix:
         first = note.read_bytes()
         assert fix_root(tmp_path, TYPE_MAP, _FixedDates(None)) == []
         assert note.read_bytes() == first
+
+
+class TestEmptyTypeKey:
+    def test_fix_never_duplicates_an_empty_type(self, tmp_path: Path) -> None:
+        note = tmp_path / "note.md"
+        note.write_text("---\ntype:\ntitle: Note\n---\nBody.\n")
+        assert fix_text(load_doc(tmp_path, note), TYPE_MAP, _FixedDates(None)) is None
+
+    def test_empty_type_is_not_reported_fixable(self, tmp_path: Path) -> None:
+        note = tmp_path / "note.md"
+        note.write_text("---\ntype:\ntitle: Note\n---\nBody.\n")
+        (violation,) = [v for v in lint_root(tmp_path, TYPE_MAP) if v.rule == "okf.type-missing"]
+        assert not violation.fixable
+        assert "present but empty" in violation.message
+
+    def test_absent_type_is_still_fixable(self, tmp_path: Path) -> None:
+        note = tmp_path / "note.md"
+        note.write_text("---\ntitle: Note\n---\nBody.\n")
+        (violation,) = [v for v in lint_root(tmp_path, TYPE_MAP) if v.rule == "okf.type-missing"]
+        assert violation.fixable
+
+
+class TestEmptyArchiveStatus:
+    CONFIG = ConformConfig(types={".": "Reference"}, archive_globs=["archive/*"])
+
+    def _note(self, tmp_path: Path, status_line: str) -> Path:
+        (tmp_path / "archive").mkdir()
+        note = tmp_path / "archive" / "old.md"
+        note.write_text(f"---\ntype: Reference\n{status_line}---\nBody.\n")
+        return note
+
+    def test_empty_status_is_not_promised_a_fix(self, tmp_path: Path) -> None:
+        note = self._note(tmp_path, "status:\n")
+        (violation,) = [
+            v for v in lint_root(tmp_path, self.CONFIG) if v.rule == "locus.archive-status"
+        ]
+        assert not violation.fixable
+        assert fix_text(load_doc(tmp_path, note), self.CONFIG, _FixedDates(None)) is None
+
+    def test_absent_status_is_fixable_and_fixed(self, tmp_path: Path) -> None:
+        note = self._note(tmp_path, "")
+        (violation,) = [
+            v for v in lint_root(tmp_path, self.CONFIG) if v.rule == "locus.archive-status"
+        ]
+        assert violation.fixable
+        fixed = fix_text(load_doc(tmp_path, note), self.CONFIG, _FixedDates(None))
+        assert fixed is not None and "status: deprecated" in fixed

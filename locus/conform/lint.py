@@ -106,7 +106,9 @@ def _lint_concept(doc: Doc, config: ConformConfig, kind: str) -> list[Violation]
     # its missing types are advisory rather than a CI failure.
     severity = "warning" if kind == "palace" else "error"
     inferred = config.type_for(doc.root, doc.file)
-    fix = f"add type: {inferred}" if inferred else None
+    # --fix only inserts an absent key; an empty ``type:`` is not fixable.
+    type_present = "type" in doc.frontmatter
+    fix = f"add type: {inferred}" if inferred and not type_present else None
 
     if doc.frontmatter_state == "unterminated":
         # Not fixable: inserting a closing marker would guess where the
@@ -136,6 +138,8 @@ def _lint_concept(doc: Doc, config: ConformConfig, kind: str) -> list[Violation]
             if nested
             else ""
         )
+        if type_present:
+            detail += "; type is present but empty, set it by hand"
         violations.append(
             Violation(
                 doc.file,
@@ -252,6 +256,16 @@ def _lint_archive_status(doc: Doc, config: ConformConfig) -> list[Violation]:
     status = text_of(doc.frontmatter.get("status")).lower()
     if status == "deprecated":
         return []
+    if "status" in doc.frontmatter and not status:
+        # Present but empty: --fix only inserts an absent key, so this one
+        # is reported without a fix rather than promised and then skipped.
+        return [
+            Violation(
+                doc.file,
+                "locus.archive-status",
+                "matches an archive glob but status is empty; set it to deprecated by hand",
+            )
+        ]
     if status:
         # An explicit status is the author's call; --fix never rewrites a key.
         return [

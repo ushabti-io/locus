@@ -110,7 +110,7 @@ are exempt from the type rule: they are directory apparatus, not concepts.
 |---|---|---|
 | `locus.size-limit` | warning over the soft limit, error over the hard one | Line counts from [`size-limits.md`](size-limits.md). |
 | `locus.room-main-file` | error | A palace room directory with no `<room-name>.md` or `README.md`, per [`room-conventions.md`](room-conventions.md). |
-| `locus.archive-status` | error (warning when `status` is already set) | A path matching an archive glob with no `status: deprecated`. |
+| `locus.archive-status` | error (warning when `status` is already set to another value) | A path matching an archive glob with no `status: deprecated`. |
 
 Size limits by file class:
 
@@ -133,11 +133,11 @@ already exists, and it never deletes one.
 
 | Field | Inferred from |
 |---|---|
-| `type` | `--type-map DIR=TYPE` or `[lint.types]`. Directories are tried deepest first, each by its root-relative path and then by its bare name; `"."` is the whole-root default. |
+| `type` | `--type-map DIR=TYPE` or `[lint.types]`, and only when `type` is absent entirely. Directories are tried deepest first, each by its root-relative path and then by its bare name; `"."` is the whole-root default. |
 | `generated.at` | The date of the file's first git commit, when the file is inside a git repository. Only filled into an existing `generated` block. |
 | `status: deprecated` | A root-relative path matching an archive glob, and only when `status` is absent entirely. |
 
-Three deliberate limits:
+Four deliberate limits:
 
 - **A `generated` block is never invented.** `generated.by` names who produced
   the text, and nothing in a file says that. Writing `at` alone would trade
@@ -146,6 +146,10 @@ Three deliberate limits:
   reorder keys, restyle flow mappings, requote strings, and drop comments in
   every file it touched. Inserting a line leaves every byte the author wrote
   where they put it, and `{ by: x }` stays spaced while `{by: x}` stays tight.
+- **A present but empty key is left alone.** `type:` or `status:` with no
+  value is still a key the author wrote. Filling it would rewrite it and
+  inserting a second one would duplicate it, so the violation is reported
+  without a fix and is not counted as fixable.
 - **Idempotent by construction.** A key is only ever inserted when it is
   absent, so a second `--fix` is a no-op that produces identical bytes.
 
