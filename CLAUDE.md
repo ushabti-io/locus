@@ -25,7 +25,7 @@ Seven packages under `locus/`. Six of them have their own `main.py`;
 | `locus/agent/` | Agent SDK entrypoint (the `locus` CLI when no subcommand matches), run metrics |
 | `locus/audit/` | Palace health auditor (`locus-audit` CLI): scanner, scorer, report |
 | `locus/conform/` | OKF conformance: `locus lint` and `locus index` (rules, fixer, generators) |
-| `locus/feedback/` | Inferred disagreement-signal classifier consumed by the Locus skill layer (see `spec/inferred-feedback.md`); not imported by the Agent SDK runtime, no `main.py` |
+| `locus/feedback/` | Reference implementation of the inferred disagreement-signal rules in `spec/inferred-feedback.md`; the Locus skill applies the same rules in prose (it cannot call this code), and only the unit tests import it. Not imported by the Agent SDK runtime, no `main.py` |
 | `locus/mcp/` | MCP server (`locus-mcp` CLI): palace resolution, path safety, tool handlers |
 | `locus/recall/` | `locus recall`: SQLite FTS5 index shared with the `memory_search` MCP tool |
 | `locus/security/` | Ed25519 signing system (`locus-security` CLI): keys, taint, nonce, middleware |

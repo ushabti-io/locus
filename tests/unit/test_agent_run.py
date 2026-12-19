@@ -9,7 +9,12 @@ import pytest
 
 pytest.importorskip("claude_agent_sdk")
 
-from claude_agent_sdk import AssistantMessage, ResultMessage, SystemMessage, TextBlock  # noqa: E402
+from claude_agent_sdk import (  # noqa: E402
+    AssistantMessage,
+    ResultMessage,
+    SystemMessage,
+    TextBlock,
+)
 
 import locus.agent.main as agent_main  # noqa: E402
 

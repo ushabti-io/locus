@@ -19,6 +19,24 @@ Fixes from the December 2026 claims review, where the code did not do what
 - `fix(agent)`: under `--security`, Write, Edit, MultiEdit and NotebookEdit calls targeting `.sig/`, `.security/`, the key store or `locus-security.yaml` are denied. Bash is still not path-guarded; this is documented.
 - `docs`: corrected `docs/security.md`, the `locus-security` skill, README, CONTRIBUTING, architecture, onboarding and `spec/mcp-server.md` to match (seven hard rules, the real SECURITY CONTEXT header, conditional auto-signing, `init-config`, the `memory_write` boundary not yet enforced).
 
+### Audit, metrics and feedback fixes
+
+Fixes from the December 2026 claims review of `locus-audit`, run metrics and
+inferred feedback:
+
+- `fix(metrics)`: `files_read[].path` is now relative to the palace root (the absolute path moved to a new `abs_path` field). Before, it held the absolute path, so the audit never matched a real run to a room and per-room retrieval and feedback signals stayed empty.
+- `fix(metrics)`: `lines` is null for files that are not valid UTF-8, as `spec/metrics-schema.md` says, instead of counting binary files with replacement characters.
+- `fix(agent)`: `agent.model` is filled from the SDK's `init` system message or the first top-level assistant message; it was always null.
+- `fix(audit)`: runs match rooms by whole path segment (`projects/bi` no longer matches `projects/big`), and both new relative and older absolute `files_read` paths are accepted.
+- `fix(audit)`: a palace stored under a directory named `sessions`, `_metrics` or `archived` found 0 rooms; the skip check now uses palace-relative path parts.
+- `fix(audit)`: `oldest_session_days` uses the `YYYY-MM-DD` date in the session log filename, with mtime only as a fallback.
+- `fix(audit)`: `--room` matches palace-relative room paths by segment instead of a substring of the absolute path.
+- `fix(audit)`: `locus-audit --json` prints only JSON on stdout; "Reports written" goes to stderr.
+- `fix(audit)`: the markdown report now follows `spec/health-report-format.md`: `Audited:` in seconds with `Z`, pass rate with `(n/m rated runs)`, labelled INDEX and signal cells (`❌ over limit (200)`), actions that name the value, limit and room, a minimal report without metrics rows, and correct singular/plural for unstructured directories. `lines_loaded_avg` stays in the JSON sidecar and is now documented.
+- `fix(feedback)`: the inferred-feedback classifier now matches its spec: `incomplete` and `not what i` match anywhere, any file path (including `/etc/hosts`, `~/x`, `src/x.py`) suppresses inference, "exact" means the whole message, and negated matches ("that's not incorrect") are ignored. The note format is unified across spec, code and skill.
+- `docs`: the locus skill gains Step 10, which reads `_metrics/_last-audit.txt` and suggests `/locus-audit` per the spec's trigger conditions; before, the audit specs and skill said this happened but nothing did it. The skill no longer claims the metrics collector reads its `Locus: recalled ...` line. The locus-feedback skill picks the latest `YYYY-MM-DDTHHMMSSZ.json` run file, never `audit-*.json`.
+- `docs`: `spec/metrics-schema.md` health thresholds describe what the code implements (the pass-rate-drop check is not implemented; depth > 5 applies to Type B, C and D). `spec/audit-algorithm.md` says unstructured directories are those containing `.md` files. `docs/architecture.md` uses "> 5 logs" like the rest of the docs, and `docs/onboarding.md` calls `locus-consolidate` a skill, not a command.
+
 ### `locus lint` and `locus index`: OKF conformance and generated indexes
 
 Two commands that make an OKF bundle, a palace, or a Claude Code memory
