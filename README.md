@@ -463,7 +463,7 @@ locus/
 | v0.8 - Auto-Memory Bridge | ✅ Complete | Claude Code auto-memory detection, memory_batch tool |
 | v0.9 - Security System | ✅ Complete | Ed25519 signing, taint tracking, nonce watermark, --security flag |
 | v0.10 - Versioning and skills | ✅ Complete | `--version` flag, skill sync, palace-init skill |
-| v0.11 - Recall, lint and hardening | 🚧 In progress | `locus recall`, `locus lint`/`index`, `locus init`, `locus-security` CLI, FTS5 search, security and docs review fixes |
+| v0.11 - Recall, lint and hardening | ✅ Complete | `locus recall`, `locus lint`/`index`, `locus init`, `locus-security` CLI, FTS5 search, security and docs review fixes |
 
 ---
 
