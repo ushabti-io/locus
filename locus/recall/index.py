@@ -38,7 +38,10 @@ from .frontmatter import split_frontmatter
 
 log = logging.getLogger("locus.recall.index")
 
-SCHEMA_VERSION = "1"
+# Bump whenever extraction changes what a row holds (tier, frontmatter parsing),
+# so an existing cache is rebuilt instead of keeping stale rows for unchanged
+# files. "2": flow mappings and the lint-aligned `verified` shapes (0.11.0).
+SCHEMA_VERSION = "2"
 MAX_FILE_BYTES = 1_000_000
 # How long to wait for another process's write lock before giving up and
 # searching the index as it stands. Generous, because losing the race is

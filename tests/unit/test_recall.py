@@ -801,3 +801,28 @@ class TestReviewRegressions:
             index._con.execute("DROP TABLE docs_fts")
             with pytest.raises(RecallError, match="Index query failed"):
                 index.search("searchable marker", k=5)
+
+
+class TestSchemaUpgrade:
+    def test_old_schema_cache_is_reextracted(self, tmp_path: Path, cache_home: Path) -> None:
+        """A cache built by an older extractor must not keep its rows' tiers.
+
+        Simulates an index written under schema "1" whose row for an unchanged
+        file still says ``human-reviewed`` for a bare-string ``verified``,
+        which the current rules rank ``unverified``.
+        """
+        root = tmp_path / "root"
+        _write(root / "a.md", "---\nverified: human:alice\n---\n# A\n\nupgrade marker text\n")
+        index_path = cache_home / "upgrade.sqlite"
+        with RecallIndex([root], index_path=index_path) as index:
+            index.refresh()
+        con = sqlite3.connect(index_path)
+        con.execute("UPDATE docs SET tier = 'human-reviewed'")
+        con.execute("UPDATE meta SET value = '1' WHERE key = 'schema_version'")
+        con.commit()
+        con.close()
+
+        with RecallIndex([root], index_path=index_path) as index:
+            index.refresh()
+            hits = index.search("upgrade marker", k=5)
+        assert [h.tier for h in hits] == ["unverified"]
