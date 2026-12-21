@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v0.11.0 — 2026-12-21
+
+First release since 0.10.0. Ships `locus recall`, `locus lint`, `locus index`,
+`locus init`, the `locus-security` CLI and FTS5-ranked `memory_search`, plus the
+security, lint/index, audit, metrics, feedback, benchmark and documentation fixes
+from the December 2026 claims review (#69, #70). `server.json` jumps from 0.9.0,
+which it had been left at. Existing recall caches are rebuilt on first use
+(index schema 2).
+
 - `chore`: updated repository, wiki, issue tracker, CI badge, MCP registry name (`io.github.ushabti-io/locus`), and GHCR image (`ghcr.io/ushabti-io/locus-mcp`) references after the move from the Nano-Nimbus organization to `ushabti-io`.
 - `docs`: rewrote `CLAUDE.md` to match the shipped module layout and CLI commands, and archived `SPECIFICATION.md` to `docs/history/SPECIFICATION.md` as superseded by `spec/` (#60).
 - `chore(lint)`: `[tool.ruff.lint]` in `pyproject.toml` pins the rule set (`E4`, `E7`, `E9`, `F`); the 15 findings it reported are fixed, and CI now runs `ruff check locus/ tests/ scripts/` before the tests.
