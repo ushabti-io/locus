@@ -362,7 +362,7 @@ Before tagging a release:
 10. After merge: `git checkout main && git reset --hard origin/main`
 11. Tag: `git tag vX.Y.Z && git push origin vX.Y.Z`
 
-PyPI publish and Docker build are triggered automatically by the tag via GitHub Actions.
+The tag triggers the PyPI publish. The Docker image is built after that publish succeeds (the `Docker` workflow runs on `workflow_run` and waits until PyPI serves the version); to rebuild an image by hand, run the `Docker` workflow with `workflow_dispatch` and the version.
 
 ---
 

@@ -1,20 +1,63 @@
 name: Docker
 
+# The image installs locus-mcp from PyPI at the release version, so it can
+# only be built after that version is on PyPI. Running on the tag push raced
+# the PyPI publish (v0.11.0's first build failed with "No matching
+# distribution"). This workflow now runs when "Publish to PyPI" completes
+# successfully for a v* tag, and still waits for the PyPI index to serve the
+# version, since the JSON API and CDN can lag the upload by a minute or two.
 on:
-  push:
-    tags:
-      - "v*"
+  workflow_run:
+    workflows: ["Publish to PyPI"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to build, without the leading v (must already be on PyPI)"
+        required: true
 
 jobs:
   docker:
     name: Build and push Docker image
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       startsWith(github.event.workflow_run.head_branch, 'v'))
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write   # required for GHCR push
 
     steps:
+      - name: Resolve version
+        id: version
+        env:
+          DISPATCH_VERSION: ${{ inputs.version }}
+          RUN_TAG: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          if [ -n "$DISPATCH_VERSION" ]; then v="$DISPATCH_VERSION"; else v="${RUN_TAG#v}"; fi
+          case "$v" in
+            [0-9]*.[0-9]*.[0-9]*) ;;
+            *) echo "not a release version: '$v'" >&2; exit 1 ;;
+          esac
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Wait for the version on PyPI
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          for i in $(seq 1 30); do
+            if pip download --no-deps --no-cache-dir -q -d /tmp/probe "locus-mcp==${VERSION}"; then
+              echo "locus-mcp ${VERSION} is on PyPI"; exit 0
+            fi
+            echo "waiting for locus-mcp ${VERSION} on PyPI (attempt $i)"; sleep 20
+          done
+          echo "locus-mcp ${VERSION} did not appear on PyPI within 10 minutes" >&2
+          exit 1
 
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@v3
@@ -22,10 +65,6 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Extract version from tag
-        id: version
-        run: echo "version=${GITHUB_REF_NAME#v}" >> $GITHUB_OUTPUT
 
       - name: Build and push
         uses: docker/build-push-action@v5
