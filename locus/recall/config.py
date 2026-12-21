@@ -4,7 +4,8 @@ Roots come from, in priority order:
 
 1. repeated ``--root DIR`` flags
 2. ``[recall] roots = [...]`` in a ``.locus.toml`` found in the working
-   directory or one of its parents (entries are relative to that file)
+   directory or one of its parents (entries are relative to that file); a
+   ``.locus.toml`` that declares no roots is skipped
 3. the ``LOCUS_PALACE`` environment variable
 
 The index never lives inside a root.  It goes to
@@ -47,16 +48,27 @@ def resolve_roots(
         source = "--root"
     else:
         config_file = find_config(cwd or Path.cwd())
-        if config_file is not None:
-            roots = load_config_roots(config_file, sections)
+        # A .locus.toml that declares no roots (one holding only
+        # [lint] archive_globs, say) is not a source of roots, so it falls
+        # through to LOCUS_PALACE instead of ending the search.
+        config_roots = find_config_roots(config_file, sections) if config_file else None
+        if config_roots is not None:
+            roots = config_roots
             source = str(config_file)
         elif environ.get("LOCUS_PALACE"):
             roots = [Path(environ["LOCUS_PALACE"]).expanduser()]
             source = "LOCUS_PALACE"
         else:
+            found = (
+                f" ({config_file} was found, but no {_section_list(sections)} table "
+                "in it declares roots)"
+                if config_file is not None
+                else ""
+            )
             raise RecallError(
                 "No roots configured. Pass --root DIR (repeatable), add "
-                f"[{sections[0]}] roots = [...] to a {CONFIG_FILENAME}, or set LOCUS_PALACE."
+                f"[{sections[0]}] roots = [...] to a {CONFIG_FILENAME}, or set "
+                f"LOCUS_PALACE.{found}"
             )
 
     resolved: list[Path] = []
@@ -108,12 +120,29 @@ def load_config_file(config_file: Path) -> dict:
         raise RecallError(f"Cannot read {config_file}: {exc}") from exc
 
 
+def _section_list(sections: tuple[str, ...]) -> str:
+    return " or ".join(f"[{section}]" for section in sections)
+
+
 def load_config_roots(config_file: Path, sections: tuple[str, ...] = ("recall",)) -> list[Path]:
+    """Like :func:`find_config_roots`, but a file declaring no roots is an error."""
+    roots = find_config_roots(config_file, sections)
+    if roots is None:
+        raise RecallError(
+            f"{config_file}: no {_section_list(sections)} table declares roots"
+        )
+    return roots
+
+
+def find_config_roots(
+    config_file: Path, sections: tuple[str, ...] = ("recall",)
+) -> list[Path] | None:
     """Return the ``roots`` list from the first of ``sections`` that declares one.
 
     A section that exists but declares no ``roots`` is skipped, so a
     ``[lint]`` table holding only ``types`` still falls through to ``[recall]``.
-    A section that declares an invalid ``roots`` is an error, not a fallthrough.
+    ``None`` means no section declares ``roots`` at all.  A section that
+    declares an invalid ``roots`` is an error, not a fallthrough.
     """
     data = load_config_file(config_file)
     for section in sections:
@@ -127,7 +156,7 @@ def load_config_roots(config_file: Path, sections: tuple[str, ...] = ("recall",)
             )
         base = config_file.parent
         return [(base / Path(r).expanduser()) for r in roots]
-    raise RecallError(f"{config_file} has no [{sections[0]}] table declaring roots")
+    return None
 
 
 def default_index_path(roots: list[Path], env: dict[str, str] | None = None) -> Path:

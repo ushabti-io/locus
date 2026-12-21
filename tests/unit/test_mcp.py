@@ -187,6 +187,57 @@ class TestFindPalace:
         assert find_palace() == auto_mem.resolve()
         assert not (auto_mem / "INDEX.md").exists()
 
+    # Step 5 (~/.locus) used to call _ensure_index directly, bypassing the
+    # bootstrap rules steps 1 to 3 follow.
+
+    @staticmethod
+    def _home_fallback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+        fake_home = tmp_path / "home"
+        fake_cwd = tmp_path / "cwd"
+        fake_cwd.mkdir(parents=True)
+        fake_home.mkdir(exist_ok=True)
+        monkeypatch.setenv("HOME", str(fake_home))
+        monkeypatch.delenv("LOCUS_PALACE", raising=False)
+        monkeypatch.chdir(fake_cwd)
+        return fake_home / ".locus"
+
+    def test_existing_empty_home_locus_gets_full_skeleton(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        home_locus = self._home_fallback(tmp_path, monkeypatch)
+        home_locus.mkdir()
+        assert find_palace() == home_locus.resolve()
+        assert (home_locus / "INDEX.md").is_file()
+        assert (home_locus / "global").is_dir()
+        assert (home_locus / "projects").is_dir()
+
+    def test_signed_home_locus_is_not_given_an_index(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        home_locus = self._home_fallback(tmp_path, monkeypatch)
+        (home_locus / "global" / ".sig").mkdir(parents=True)
+        (home_locus / "global" / "notes.md").write_text("# Notes\n")
+        (home_locus / "global" / ".sig" / "notes.md.sig").write_text("protocol: locus-sig-v1\n")
+        assert find_palace() == home_locus.resolve()
+        assert not (home_locus / "INDEX.md").exists()
+
+    def test_readonly_home_locus_does_not_fail_startup(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from locus.mcp import palace as palace_mod
+
+        home_locus = self._home_fallback(tmp_path, monkeypatch)
+        home_locus.mkdir()
+        (home_locus / "notes.md").write_text("# Notes\n")
+
+        def denied(_palace: Path) -> None:
+            raise PermissionError(13, "Permission denied")
+
+        # Simulated rather than chmod'ed so the test also runs as root.
+        monkeypatch.setattr(palace_mod, "_ensure_index", denied)
+        assert find_palace() == home_locus.resolve()
+        assert not (home_locus / "INDEX.md").exists()
+
 
 # ---------------------------------------------------------------------------
 # palace.py — safe_resolve
@@ -269,6 +320,65 @@ class TestMemoryList:
     def test_traversal_raises(self) -> None:
         with pytest.raises(ValueError, match="escapes"):
             mcp_server.memory_list("../../etc")
+
+
+def _case_insensitive_fs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make Path.stat/open fold case like macOS APFS or Windows NTFS do."""
+    real_stat = Path.stat
+    real_open = Path.open
+
+    def fold(p: Path) -> Path:
+        if os.path.lexists(p):
+            return p
+        try:
+            for entry in os.listdir(p.parent):
+                if entry.lower() == p.name.lower():
+                    return p.parent / entry
+        except OSError:
+            pass
+        return p
+
+    monkeypatch.setattr(Path, "stat", lambda self, **kw: real_stat(fold(self), **kw))
+    monkeypatch.setattr(Path, "open", lambda self, *a, **kw: real_open(fold(self), *a, **kw))
+
+
+class TestCaseInsensitiveIndex:
+    """CLAUDE.md: INDEX.md, index.md and MEMORY.md must be told apart by exact name."""
+
+    def test_memory_list_does_not_serve_okf_index_as_palace_index(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        bundle = tmp_path / "bundle"
+        bundle.mkdir()
+        (bundle / "index.md").write_text("---\nokf_version: '0.2'\n---\n# OKF bundle\n")
+        mcp_server._palace_root = bundle
+        _case_insensitive_fs(monkeypatch)
+        assert (bundle / "INDEX.md").is_file()  # the trap
+        assert mcp_server.memory_list().startswith("No INDEX.md found")
+
+    def test_bootstrap_does_not_overwrite_differently_cased_index(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        bundle = tmp_path / "bundle"
+        bundle.mkdir()
+        okf = "# OKF bundle\n"
+        (bundle / "index.md").write_text(okf)
+        _case_insensitive_fs(monkeypatch)
+        find_palace(str(bundle))
+        assert sorted(p.name for p in bundle.iterdir()) == ["index.md"]
+        assert (bundle / "index.md").read_text() == okf
+
+    def test_has_exact_file(self, tmp_path: Path) -> None:
+        from locus.utils import has_exact_file
+
+        d = tmp_path / "d"
+        d.mkdir()
+        (d / "index.md").write_text("x")
+        (d / "MEMORY.md").mkdir()
+        assert has_exact_file(d, "index.md")
+        assert not has_exact_file(d, "INDEX.md")
+        assert not has_exact_file(d, "MEMORY.md")  # a directory, not a file
+        assert not has_exact_file(d / "missing", "index.md")
 
 
 # ---------------------------------------------------------------------------
@@ -457,6 +567,64 @@ class TestMemorySearchRanked:
         assert not result.startswith("1. ")
 
 
+class TestMemorySearchFallback:
+    """The rg / Python fallbacks must keep the FTS path's limits and scope."""
+
+    @pytest.fixture(autouse=True)
+    def no_fts5(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(mcp_server, "fts5_available", lambda: False)
+
+    @pytest.fixture(params=["rg", "python"])
+    def backend(self, request, monkeypatch: pytest.MonkeyPatch) -> str:
+        import shutil
+
+        if request.param == "rg":
+            if shutil.which("rg") is None:
+                pytest.skip("ripgrep not installed")
+        else:
+            def no_rg(*_a, **_kw):
+                raise FileNotFoundError("rg")
+
+            monkeypatch.setattr(mcp_server, "_search_rg", no_rg)
+        return request.param
+
+    def test_query_length_limit(self, backend: str) -> None:
+        assert "Query too long" in mcp_server.memory_search("wireguard " * 30)
+
+    def test_rg_query_too_long_directly(self, palace: Path) -> None:
+        assert "Query too long" in mcp_server._search_rg("x" * 201, palace, palace)
+
+    def test_query_is_literal(self, backend: str, palace: Path) -> None:
+        (palace / "global" / "literal.md").write_text("# L\n\nabc123 here\n")
+        assert "literal.md" not in mcp_server.memory_search("a.c1")
+        assert "literal.md" not in mcp_server.memory_search("abc\\d")
+        assert "literal.md" in mcp_server.memory_search("ABC123")
+
+    def test_skips_dirs_the_index_skips(self, backend: str, palace: Path) -> None:
+        (palace / "_metrics" / "notes.md").write_text("pelicanword in metrics\n")
+        (palace / "node_modules").mkdir()
+        (palace / "node_modules" / "readme.md").write_text("pelicanword in deps\n")
+        (palace / ".hidden").mkdir()
+        (palace / ".hidden" / "x.md").write_text("pelicanword hidden\n")
+        (palace / "global" / "keep.md").write_text("pelicanword kept\n")
+        result = mcp_server.memory_search("pelicanword")
+        assert "global/keep.md" in result
+        assert "_metrics" not in result
+        assert "node_modules" not in result
+        assert ".hidden" not in result
+
+    def test_falls_back_on_index_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from locus.recall import RecallError
+
+        monkeypatch.setattr(mcp_server, "fts5_available", lambda: True)
+
+        def broken(*_a, **_kw):
+            raise RecallError("Index query failed")
+
+        monkeypatch.setattr(mcp_server, "_recall", broken)
+        assert "networking.md:" in mcp_server.memory_search("WireGuard")
+
+
 # ---------------------------------------------------------------------------
 # CLI — SSE allowed_hosts construction
 # ---------------------------------------------------------------------------
@@ -466,7 +634,6 @@ class TestSseAllowedHosts:
 
     def _build_allowed_hosts(self, env_value: str) -> list[str]:
         """Replicate the allowed_hosts logic from cli() without starting a server."""
-        import os
         default = ["127.0.0.1:*", "localhost:*", "[::1]:*"]
         extra = [h.strip() for h in env_value.split(",") if h.strip()]
         return default + extra
@@ -625,7 +792,7 @@ class TestMemoryBatch:
         # — not a standalone "## INJECTED" on its own line.
         result = mcp_server.memory_batch(["INDEX.md\n\n## INJECTED"])
         lines = result.splitlines()
-        standalone_headers = [l for l in lines if l.startswith("## ")]
+        standalone_headers = [line for line in lines if line.startswith("## ")]
         # Exactly one section header — not two
         assert len(standalone_headers) == 1
         # Newlines collapsed to spaces — whole thing on a single header line

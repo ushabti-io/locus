@@ -46,7 +46,7 @@ Five tools cover the full palace lifecycle:
 | `memory_list` | `path?: str` | Markdown or file listing | Omit `path` → returns `INDEX.md` content. Pass a room path → lists files in that room. |
 | `memory_read` | `path: str` | File contents as string | Reads any file within the palace. Path is relative to the palace root. |
 | `memory_write` | `path: str`, `content: str` | Confirmation message | Atomic write. Refuses writes outside palace root or into `_metrics/`. |
-| `memory_search` | `query: str`, `path?: str` | Ranked result list | bm25 over the SQLite FTS5 index shared with `locus recall` (see `spec/recall.md`), scoped to `path`. ripgrep or Python `re` only when the Python build lacks FTS5. |
+| `memory_search` | `query: str`, `path?: str` | Ranked result list | bm25 over the SQLite FTS5 index shared with `locus recall` (see `spec/recall.md`), scoped to `path`. Falls back to a literal line search (ripgrep, else Python) when the Python build lacks FTS5 or the index cannot be opened or queried. |
 | `memory_batch` | `paths: list[str]` | Multi-file contents | Reads up to 20 files in one call. Sections separated by `---`. Errors noted inline; never raises for missing/traversal. |
 
 ### Design rationale
@@ -89,10 +89,15 @@ searching deliberately. Up to 20 hits are returned, each as:
 ```
 
 Paths are palace-relative. A query with no usable terms, or no hits, returns
-`No matches for '<query>'`; queries over 200 characters are rejected. Only when
-this Python's `sqlite3` was built without FTS5 does the tool fall back to
-ripgrep (or Python `re`), whose grep-style `path:line:text` matches come back
-in file order.
+`No matches for '<query>'`; queries over 200 characters are rejected by every
+backend. When this Python's `sqlite3` was built without FTS5, or the index
+cannot be opened or queried (a `RecallError`, for example a damaged index
+file), the tool falls back to ripgrep (or Python when `rg` is not installed).
+The fallback treats the query as one literal, case-insensitive string, skips
+the same directories the index skips (dot-directories such as `.sig/` and
+`.security/`, plus `_metrics/`, `node_modules/`, `__pycache__/`, `.venv/`), and
+returns grep-style `path:line:text` matches in file order. Under `--security`
+fallback output is tagged `[DATA]` as a whole.
 
 ---
 
@@ -118,6 +123,17 @@ All path arguments are validated before any file I/O:
    `memory_search` drops any hit whose resolved path is outside the palace
    root, the same rule `memory_read` applies.
 
+Further behaviour clients can rely on:
+
+- A leading `/` is stripped, so `/etc/passwd` is looked up as `etc/passwd`
+  inside the palace (and normally reported as not found), not rejected.
+- The write extension check is case-sensitive: `.MD` is rejected.
+- Reads and writes are capped at 500 KB; a larger file returns an error string
+  instead of its contents.
+- `memory_list(<file>)` returns the file's contents, like `memory_read`.
+- A room listing names every entry, including dot-directories and non-markdown
+  files, and is not trust-tagged under `--security`.
+
 ---
 
 ## Configuration
@@ -140,14 +156,20 @@ If neither is provided, the server resolves the palace using this priority order
 2. `LOCUS_PALACE` environment variable
 3. `.locus/` in the current working directory
 4. **Auto-memory bridge** — `~/.claude/projects/<slug>/memory/` (see below)
-5. `~/.locus/` global palace (bootstrapped if absent)
+5. `~/.locus/` global palace (created if absent)
 
 Whichever directory steps 1, 2, 3, or 5 resolve to is given a skeleton
-`INDEX.md` when it has none (an empty directory also gets `global/` and
-`projects/`). Existing files are never modified, and a read-only root is
-logged and skipped. Step 4 is the exception: a Claude Code memory directory
-already has `MEMORY.md` as its entry point and is owned by Claude Code, so
-Locus never writes into it during resolution.
+`INDEX.md` when it has none (an empty directory, including a freshly created
+`~/.locus/`, also gets `global/` and `projects/`). Existing files are never
+modified: the `INDEX.md` test is by exact name, and a differently-cased file
+such as an OKF `index.md` is left alone rather than overwritten on a
+case-insensitive filesystem. A read-only root is logged and skipped, and a
+palace that already holds signature sidecars (`.sig/*.sig`) is never
+bootstrapped, since an unsigned `INDEX.md` would fail `verify-all`. If
+`~/.locus/` does not exist and cannot be created, startup fails. Step 4 is the
+exception: a Claude Code memory directory already has `MEMORY.md` as its entry
+point and is owned by Claude Code, so Locus never writes into it during
+resolution.
 
 ---
 
@@ -189,7 +211,7 @@ room at startup to avoid re-deriving the same patterns.
 projects/<project-slug>/
   code-patterns/
     code-patterns.md    # Canonical conventions (naming, idioms, anti-patterns)
-    sessions/           # Per-session logs (raw findings before consolidation)
+    sessions/           # Per-session logs (written by the skill layer; read-only over MCP)
 ```
 
 **Workflow**:
@@ -210,7 +232,7 @@ requiring external databases or vector stores.
 - **Server**: `locus/mcp/server.py` (the `FastMCP` instance and all five tools)
 - **Entry point**: `locus/mcp/main.py` — CLI wrapper (`locus-mcp`)
 - **Framework**: `mcp.server.fastmcp.FastMCP` (stdio transport)
-- **Search backend**: `locus.recall` SQLite FTS5 index (bm25, ties by trust tier then `modified`); `rg` or Python `re` only without FTS5
+- **Search backend**: `locus.recall` SQLite FTS5 index (bm25, ties by trust tier then `modified`); `rg` or Python literal search when FTS5 is missing or the index fails
 
 ---
 
@@ -223,7 +245,7 @@ requiring external databases or vector stores.
   "mcpServers": {
     "locus": {
       "command": "uvx",
-      "args": ["locus-agent", "locus-mcp", "--palace", "/path/to/palace"]
+      "args": ["locus-mcp", "--palace", "/path/to/palace"]
     }
   }
 }
@@ -255,7 +277,7 @@ not mutually exclusive:
 |---|---|---|
 | Navigate palace | Step 1–2 (read INDEX, follow rooms) | `memory_list` + `memory_read` |
 | Write canonical facts | Step 3 | `memory_write` |
-| Write session logs | Step 4 | `memory_write` (append) |
+| Write session logs | Step 4 | Not available: `sessions/` is write-blocked and `memory_write` has no append mode |
 | Full-text search | Not available | `memory_search` |
 | Works without tool approval | No (Bash/Read/Write required) | Yes (single MCP permission) |
 

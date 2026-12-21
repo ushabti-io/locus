@@ -22,6 +22,8 @@ from mcp.server.fastmcp import FastMCP
 from locus.mcp.palace import assert_readable, assert_writable, safe_resolve
 from locus.recall import RecallError, fts5_available
 from locus.recall import recall as _recall
+from locus.recall.index import _SKIP_DIR_NAMES, iter_markdown
+from locus.utils import has_exact_file
 
 log = logging.getLogger("locus.mcp.server")
 
@@ -72,7 +74,9 @@ def memory_list(path: str = "") -> str:
 
     if not path or path.strip() == "":
         index = root / "INDEX.md"
-        if index.is_file():
+        # Exact-name check: on a case-insensitive filesystem is_file() would
+        # also accept an OKF index.md and serve it as the palace index.
+        if has_exact_file(root, "INDEX.md"):
             log.debug("returning INDEX.md (%d bytes)", index.stat().st_size)
             content = _read_bounded(index, "INDEX.md")
             if _security_verifier is not None:
@@ -213,11 +217,16 @@ def memory_search(query: str, path: str = "") -> str:
     ``type: Journal`` files are included.
 
     ``path`` narrows the search to a specific room, subdirectory, or file.
-    Only when this Python's sqlite3 lacks FTS5 does the tool fall back to
-    ripgrep (or Python ``re``), whose matches come back in file order.
+    When this Python's sqlite3 lacks FTS5, or the index cannot be opened or
+    queried, the tool falls back to a literal, case-insensitive line search
+    with ripgrep (or Python when ``rg`` is not installed) over the same files
+    the index covers; those matches come back in file order.
+    Queries over 200 characters are rejected by every backend.
     """
     root = _root()
     log.debug("memory_search query=%r path=%r", query, path or "(palace root)")
+    if len(query) > _MAX_QUERY_LEN:
+        return f"Query too long ({len(query)} chars, max {_MAX_QUERY_LEN})"
     search_root = _readable(path) if path and path.strip() else root
 
     if not search_root.exists():
@@ -280,7 +289,7 @@ def _search_index(query: str, search_root: Path, palace_root: Path) -> str:
         tag = ""
         show_text = True
         if _security_verifier is not None:
-            tag, show_text = _security_verifier.hit_tag(target, hit.path)
+            tag, show_text = _security_verifier.hit_tag(target, hit.path, hit.content_hash)
             tag += " "
         number += 1
         flags = hit.tier + (", STALE" if hit.stale else "")
@@ -302,14 +311,25 @@ def _search_rg(query: str, search_root: Path, palace_root: Path) -> str:
     """Ripgrep-backed search (JSON output for unambiguous path parsing)."""
     import json as _json
 
+    if len(query) > _MAX_QUERY_LEN:
+        return f"Query too long ({len(query)} chars, max {_MAX_QUERY_LEN})"
+    # --fixed-strings: the query is natural language, not a pattern, and a
+    # regex from an MCP client is a ReDoS and error-message vector.
+    # --ignore-case matches the Python fallback.  rg
+    # already skips hidden directories (.sig/, .security/); the globs skip
+    # the tooling and pipeline directories the recall index skips too.
+    excludes = [f"--glob=!{name}" for name in sorted(_SKIP_DIR_NAMES)]
     result = subprocess.run(
         [
             "rg",
             "--type", "md",
             "--json",
+            "--fixed-strings",
+            "--ignore-case",
             "--context", "1",
             "--max-count", "5",
             "--max-filesize", "500K",
+            *excludes,
             "--", query,
             str(search_root),
         ],
@@ -386,7 +406,12 @@ def _search_python(query: str, search_root: Path, palace_root: Path) -> str:
     pattern = re.compile(re.escape(query), re.IGNORECASE)
 
     results: list[str] = []
-    md_files = sorted(search_root.rglob("*.md"))
+    # The same walk the recall index uses: no dot-directories (.sig/,
+    # .security/) and none of the tooling or pipeline directories (_metrics/).
+    if search_root.is_file():
+        md_files = [search_root] if search_root.suffix == ".md" else []
+    else:
+        md_files = list(iter_markdown(search_root))
 
     for md_file in md_files:
         if len(results) >= 20:
@@ -403,9 +428,6 @@ def _search_python(query: str, search_root: Path, palace_root: Path) -> str:
                 rel = md_file.relative_to(palace_root)
                 context_before = text_lines[i - 1] if i > 0 else ""
                 context_after = text_lines[i + 1] if i < len(text_lines) - 1 else ""
-                block = [
-                    f"{rel}:{i + 1}:{line}",
-                ]
                 if context_before:
                     results.append(f"{rel}:{i}:{context_before}")
                 results.append(f"{rel}:{i + 1}:{line}")
@@ -506,18 +528,56 @@ class _SecurityVerifier:
         tag = self.config.rule_for(self.config.boundaries.memory_read).tag or "[DATA]"
         return f"{tag}\n{content}"
 
-    def hit_tag(self, target: Path, rel_path: str) -> tuple[str, bool]:
-        """Trust tag for one search hit, and whether its text may be shown."""
+    def hit_tag(self, target: Path, rel_path: str, indexed_hash: str = "") -> tuple[str, bool]:
+        """Trust tag for one search hit, and whether its text may be shown.
+
+        The hit's title, description and snippet come from the recall index,
+        not from the file, and the index can lag the file (``recall`` keeps
+        searching the old index when a refresh loses the SQLite write lock).
+        A valid signature on the current file therefore only vouches for the
+        hit when the indexed row was built from exactly the signed content:
+        ``indexed_hash`` must equal the hash of the file as it is now, and
+        that same text must be what the signature covers.  Anything else is
+        served as unverified.
+        """
         if not self.config.signing.verify_on_read:
             self.served_unverified = True
             return "[DATA]", True
-        if self._verify(target).trusted:
-            return "[TRUSTED]", True
+        result = self._verify(target)
+        if result.trusted:
+            if self._index_matches(target, indexed_hash, result.content_sha256):
+                return "[TRUSTED]", True
+            log.warning(
+                "memory_search: index row for %s does not match the signed file; "
+                "serving the hit as unverified",
+                rel_path,
+            )
         self.served_unverified = True
         rule = self.config.rule_for(self.config.boundaries.memory_read)
         if rule.block and not self.config.signing.allow_unsigned_reads:
             return "[SECURITY ERROR: unverified, text withheld]", False
         return rule.tag or "[DATA]", True
+
+    @staticmethod
+    def _index_matches(target: Path, indexed_hash: str, signed_sha256: str | None) -> bool:
+        """True if the index row and the signature both describe the file as it is now.
+
+        Reads the file once and checks that text against both hashes, so a
+        file swapped after the signature check cannot pair a verified
+        signature with an index row built from other content.
+        """
+        from locus.recall.index import text_hash
+        from locus.security.signing import _content_sha256
+
+        if not indexed_hash:
+            return False
+        try:
+            text = target.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            return False
+        if text_hash(text) != indexed_hash:
+            return False
+        return signed_sha256 is not None and signed_sha256 == _content_sha256(text)
 
     def maybe_sign_write(self, target: Path, rel_path: str) -> str:
         """Auto-sign a written file when policy allows; return a note for the caller."""

@@ -50,7 +50,6 @@ class KeyPair:
         return datetime.now(timezone.utc).isoformat() > self.expires_at
 
     def public_key_pem(self) -> str:
-        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
         from cryptography.hazmat.primitives.serialization import load_der_public_key
         pub = load_der_public_key(self.public_key_bytes)
         return pub.public_bytes(

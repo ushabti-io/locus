@@ -129,7 +129,7 @@ to be set explicitly — the server binds to loopback by default.
 | `memory_list` | Returns `INDEX.md` (no args) or lists a room's files |
 | `memory_read` | Reads a file in the palace (never `.security/`, `*.pem` or `*.key`) |
 | `memory_write` | Atomically writes a file (guarded — cannot write to `_metrics/`, `sessions/`, `archived/`, `.sig/`, `.security/` or `locus-security.yaml`) |
-| `memory_search` | Ranked full-text search over the shared FTS5 index (see [Recall](#recall)); ripgrep only without FTS5 |
+| `memory_search` | Ranked full-text search over the shared FTS5 index (see [Recall](#recall)); literal ripgrep search when FTS5 is missing or the index fails |
 | `memory_batch` | Reads up to 20 palace files in a single call — use for multi-room loads |
 
 Add `--security` to enable Ed25519 signature verification on reads and automatic signing on writes.
@@ -267,11 +267,14 @@ locus lint  --root docs --fix            # add inferable fields, rewrite nothing
 locus index --root docs --check          # exit 1 when a generated index drifted
 ```
 
+Against a small OKF bundle, with one root the paths print relative to it:
+
 ```
-docs/runbooks/valve-chatter.md: error [okf.type-missing] frontmatter has no non-empty type (fix: add type: Runbook)
-docs/log.md: error [okf.log-order] entries run oldest first: 2026-05-09 follows 2026-05-01
-docs/reference/platform.md: warning [locus.size-limit] 214 lines exceeds the 200-line soft limit for a specialty file
-2 error(s), 1 warning(s), 1 fixable
+$ locus lint --root docs --type-map runbooks=Runbook
+log.md: error [okf.log-order] entries run oldest first: 2026-05-09 follows 2026-05-01
+reference/platform.md: error [okf.verified-actor] verified entry 1 is not a mapping with a by
+runbooks/valve-chatter.md: error [okf.frontmatter-missing] no frontmatter; OKF requires at least a type (fix: add type: Runbook)
+3 error(s), 0 warning(s), 1 fixable
 ```
 
 ### lint
@@ -284,6 +287,7 @@ docs/reference/platform.md: warning [locus.size-limit] 214 lines exceeds the 200
 | `--fix` | off | Add inferable fields. Never rewrites an existing key |
 | `--type-map DIR=TYPE` | none | Infer this OKF type under DIR; repeatable |
 | `--archive-glob GLOB` | none | Paths that should carry `status: deprecated`; repeatable |
+| `--kind` | `auto` | Force `okf`, `palace`, or `memory` classification |
 | `--json` | off | Print a JSON report instead of text |
 
 Rules split in two. `okf.*` checks what the specification requires: a parseable
@@ -320,7 +324,9 @@ directory in section 8 form (`* [Title](path) - description`, with
 50-line routing table `INDEX.md`, and a Claude Code memory directory gets a
 `MEMORY.md` of one `- [Title](file.md) - description` line per topic file.
 Output is deterministic, so `--check` is a byte comparison, and only index
-files are ever written.
+files are ever written. A palace that already uses sub-indices
+(`global/INDEX.md`, `projects/<name>/INDEX.md`) is not generated yet:
+`locus index` refuses it with exit 1 rather than flatten its root index.
 
 Configure both from one `.locus.toml`:
 
@@ -369,16 +375,25 @@ See [`docs/security.md`](docs/security.md) for the full protocol, configuration 
 
 ## Benchmarks
 
-Palace navigation loads **52% fewer context lines** than flat memory for specific queries,
-while maintaining full recall. Session-only queries (recent work not yet consolidated)
-are accessible only via the palace.
+On the small fixture in `tests/fixtures/` (a 184-line flat `MEMORY.md` against a
+five-file palace), scripted palace navigation returned **52.7% fewer lines** (58.9%
+fewer characters) than loading the flat file, averaged over nine questions, at the
+cost of 1.2 more tool calls per question. For the seven single-fact questions the
+saving was 54.6%. The one question the flat file missed is about a session log
+that the flat fixture leaves out by design.
 
 ```
-Palace: 822 lines / 9 queries found   avg  91 lines/query · 3.2 calls
-Flat:  1719 lines / 8 queries found   avg 191 lines/query · 2.0 calls
+Palace:  813 lines / 9 of 9 answers in context   avg  90.3 lines · 3.2 calls
+Flat:   1719 lines / 8 of 9 answers in context   avg 191.0 lines · 2.0 calls
 ```
 
-See [`docs/benchmarks.md`](docs/benchmarks.md) for charts and full methodology.
+The navigation paths are scripted with knowledge of where each answer is, each
+question is measured as a fresh context, and over one session that asks all nine
+the palace would load more than the flat file. Read
+[what this does and doesn't show](docs/benchmarks.md#what-this-does-and-doesnt-show)
+before quoting these numbers; [`docs/benchmarks.md`](docs/benchmarks.md) also has
+the search-first comparison, MCP latency with and without `--security`, and the
+environment each run used.
 
 ---
 
@@ -398,6 +413,7 @@ spec/             Palace convention definitions:
   audit-algorithm.md    Palace health scoring
   health-report-format.md  Audit report structure
   inferred-feedback.md  Disagreement signal classification
+  reference-analysis.md Analysis of the reference memory layout the conventions came from
 templates/        Templates for INDEX.md, rooms, session logs, locus-security.yaml
                   (`locus init --show list`; both trees ship inside the wheel)
 skills/
@@ -443,9 +459,11 @@ locus/
 | v0.4 - Self Evaluation | ✅ Complete | Palace audit, health reports, inferred feedback |
 | v0.5 - MCP Server | ✅ Complete | MCP server with memory_list/read/write/search |
 | v0.6 - Public release | ✅ Complete | Benchmarks, docs, CI, PyPI |
-| v0.7 - Remote MCP Server | ✅ Complete | SSE transport, Bearer auth, Docker image, K8s deploy |
+| v0.7 - Remote MCP Server | ✅ Complete | SSE transport, Bearer auth, Docker image (deployment manifests are not in this repo) |
 | v0.8 - Auto-Memory Bridge | ✅ Complete | Claude Code auto-memory detection, memory_batch tool |
 | v0.9 - Security System | ✅ Complete | Ed25519 signing, taint tracking, nonce watermark, --security flag |
+| v0.10 - Versioning and skills | ✅ Complete | `--version` flag, skill sync, palace-init skill |
+| v0.11 - Recall, lint and hardening | 🚧 In progress | `locus recall`, `locus lint`/`index`, `locus init`, `locus-security` CLI, FTS5 search, security and docs review fixes |
 
 ---
 

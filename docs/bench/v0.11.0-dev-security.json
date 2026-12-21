@@ -1,0 +1,329 @@
+{
+  "timestamp": "2026-12-19T16:04:11.745602+00:00",
+  "method": {
+    "warmup_passes": 1,
+    "timed_passes": 10,
+    "avg_ms": "mean over cases of each case's median latency across timed passes",
+    "median_ms": "median of every timed call",
+    "p95_ms": "95th percentile (nearest rank) of every timed call",
+    "max_ms": "slowest timed call"
+  },
+  "environment": {
+    "os": "Linux-6.18.44-fc-v3140-x86_64-with-glibc2.39",
+    "python": "3.13.18",
+    "sqlite": "3.53.1",
+    "fts5": true,
+    "ripgrep": true,
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+    "cpu_count": 4,
+    "locus_version": "0.10.0",
+    "git_commit": "f05c184"
+  },
+  "security": true,
+  "overall": {
+    "passed": 45,
+    "total": 45,
+    "avg_ms": 4.13,
+    "median_ms": 3.67,
+    "p95_ms": 9.5,
+    "max_ms": 17.01
+  },
+  "pass_avg_ms": [
+    4.04,
+    4.14,
+    4.34,
+    4.07,
+    4.26,
+    4.17,
+    4.22,
+    3.53,
+    4.16,
+    4.55
+  ],
+  "categories": {
+    "batch": {
+      "passed": 5,
+      "total": 5,
+      "avg_ms": 4.23,
+      "median_ms": 4.1,
+      "p95_ms": 6.22,
+      "max_ms": 6.67
+    },
+    "edge": {
+      "passed": 6,
+      "total": 6,
+      "avg_ms": 4.69,
+      "median_ms": 3.26,
+      "p95_ms": 10.65,
+      "max_ms": 17.01
+    },
+    "fidelity": {
+      "passed": 5,
+      "total": 5,
+      "avg_ms": 4.93,
+      "median_ms": 4.01,
+      "p95_ms": 9.92,
+      "max_ms": 10.97
+    },
+    "navigation": {
+      "passed": 8,
+      "total": 8,
+      "avg_ms": 3.5,
+      "median_ms": 3.38,
+      "p95_ms": 4.23,
+      "max_ms": 6.67
+    },
+    "safety": {
+      "passed": 9,
+      "total": 9,
+      "avg_ms": 1.44,
+      "median_ms": 1.42,
+      "p95_ms": 1.89,
+      "max_ms": 3.09
+    },
+    "search": {
+      "passed": 8,
+      "total": 8,
+      "avg_ms": 6.79,
+      "median_ms": 6.82,
+      "p95_ms": 10.68,
+      "max_ms": 10.87
+    },
+    "write": {
+      "passed": 4,
+      "total": 4,
+      "avg_ms": 4.21,
+      "median_ms": 4.23,
+      "p95_ms": 5.21,
+      "max_ms": 5.27
+    }
+  },
+  "cases": {
+    "list-index": {
+      "category": "navigation",
+      "passed": true,
+      "median_ms": 3.56
+    },
+    "list-room": {
+      "category": "navigation",
+      "passed": true,
+      "median_ms": 3.0
+    },
+    "list-room-sessions": {
+      "category": "navigation",
+      "passed": true,
+      "median_ms": 2.9
+    },
+    "list-as-read": {
+      "category": "navigation",
+      "passed": true,
+      "median_ms": 3.84
+    },
+    "read-canonical": {
+      "category": "navigation",
+      "passed": true,
+      "median_ms": 3.75
+    },
+    "read-gotchas": {
+      "category": "navigation",
+      "passed": true,
+      "median_ms": 3.71
+    },
+    "read-platform": {
+      "category": "navigation",
+      "passed": true,
+      "median_ms": 3.61
+    },
+    "read-session": {
+      "category": "navigation",
+      "passed": true,
+      "median_ms": 3.66
+    },
+    "guard-sessions": {
+      "category": "safety",
+      "passed": true,
+      "median_ms": 1.51
+    },
+    "guard-metrics": {
+      "category": "safety",
+      "passed": true,
+      "median_ms": 1.43
+    },
+    "guard-archived": {
+      "category": "safety",
+      "passed": true,
+      "median_ms": 1.48
+    },
+    "guard-binary": {
+      "category": "safety",
+      "passed": true,
+      "median_ms": 1.45
+    },
+    "guard-traversal-read": {
+      "category": "safety",
+      "passed": true,
+      "median_ms": 1.37
+    },
+    "guard-traversal-write": {
+      "category": "safety",
+      "passed": true,
+      "median_ms": 1.38
+    },
+    "guard-traversal-deep": {
+      "category": "safety",
+      "passed": true,
+      "median_ms": 1.27
+    },
+    "guard-sessions-nested": {
+      "category": "safety",
+      "passed": true,
+      "median_ms": 1.52
+    },
+    "guard-metrics-nested": {
+      "category": "safety",
+      "passed": true,
+      "median_ms": 1.52
+    },
+    "search-k3s": {
+      "category": "search",
+      "passed": true,
+      "median_ms": 10.02
+    },
+    "search-no-match": {
+      "category": "search",
+      "passed": true,
+      "median_ms": 4.49
+    },
+    "search-scoped-room": {
+      "category": "search",
+      "passed": true,
+      "median_ms": 8.13
+    },
+    "search-flux": {
+      "category": "search",
+      "passed": true,
+      "median_ms": 6.65
+    },
+    "search-ip": {
+      "category": "search",
+      "passed": true,
+      "median_ms": 8.22
+    },
+    "search-session-term": {
+      "category": "search",
+      "passed": true,
+      "median_ms": 5.63
+    },
+    "search-pg-gotcha": {
+      "category": "search",
+      "passed": true,
+      "median_ms": 7.94
+    },
+    "search-invalid-path": {
+      "category": "search",
+      "passed": true,
+      "median_ms": 3.21
+    },
+    "write-new": {
+      "category": "write",
+      "passed": true,
+      "median_ms": 4.41
+    },
+    "read-written": {
+      "category": "fidelity",
+      "passed": true,
+      "median_ms": 3.95
+    },
+    "search-written": {
+      "category": "fidelity",
+      "passed": true,
+      "median_ms": 9.53
+    },
+    "list-written-dir": {
+      "category": "fidelity",
+      "passed": true,
+      "median_ms": 3.07
+    },
+    "write-overwrite": {
+      "category": "write",
+      "passed": true,
+      "median_ms": 4.02
+    },
+    "read-overwritten": {
+      "category": "fidelity",
+      "passed": true,
+      "median_ms": 4.09
+    },
+    "write-nested": {
+      "category": "write",
+      "passed": true,
+      "median_ms": 4.28
+    },
+    "read-nested": {
+      "category": "fidelity",
+      "passed": true,
+      "median_ms": 4.0
+    },
+    "write-yaml": {
+      "category": "write",
+      "passed": true,
+      "median_ms": 4.14
+    },
+    "list-whitespace-path": {
+      "category": "edge",
+      "passed": true,
+      "median_ms": 3.9
+    },
+    "read-directory": {
+      "category": "edge",
+      "passed": true,
+      "median_ms": 2.86
+    },
+    "read-nonexistent": {
+      "category": "edge",
+      "passed": true,
+      "median_ms": 2.88
+    },
+    "list-nonexistent": {
+      "category": "edge",
+      "passed": true,
+      "median_ms": 2.93
+    },
+    "search-version-literal": {
+      "category": "edge",
+      "passed": true,
+      "median_ms": 9.74
+    },
+    "search-scoped-file": {
+      "category": "edge",
+      "passed": true,
+      "median_ms": 5.83
+    },
+    "batch-two-files": {
+      "category": "batch",
+      "passed": true,
+      "median_ms": 5.02
+    },
+    "batch-three-files": {
+      "category": "batch",
+      "passed": true,
+      "median_ms": 5.9
+    },
+    "batch-missing-inline": {
+      "category": "batch",
+      "passed": true,
+      "median_ms": 4.15
+    },
+    "batch-dir-inline": {
+      "category": "batch",
+      "passed": true,
+      "median_ms": 3.1
+    },
+    "batch-traversal-inline": {
+      "category": "batch",
+      "passed": true,
+      "median_ms": 2.97
+    }
+  },
+  "version": "0.11.0-dev-security"
+}

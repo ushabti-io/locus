@@ -95,9 +95,11 @@ The Agent SDK CLI (`locus --palace DIR --task "..."`) does not: `--palace` is a
 required argument there, with no environment or filesystem fallback.
 
 Cases 1, 2, 3, and 5 each name a directory that is meant to be a palace, so each is
-bootstrapped when it has no `INDEX.md`: a 50-line `INDEX.md` skeleton is written, and
-`global/` and `projects/` are created when the directory is empty. Case 4 is left
-alone. A Claude Code memory directory already has `MEMORY.md` as its entry point and
+bootstrapped when it has no `INDEX.md`: a short skeleton `INDEX.md` (an empty routing
+table) is written, and `global/` and `projects/` are created when the directory is
+empty. A palace that already carries signatures (`.sig/` sidecars) is never
+bootstrapped, because an unsigned `INDEX.md` would fail verification, and a
+read-only directory is skipped. Case 4 is left alone. A Claude Code memory directory already has `MEMORY.md` as its entry point and
 belongs to Claude Code, not to Locus.
 
 Three things worth knowing:
@@ -299,17 +301,37 @@ Skip inference when:
 
 - the follow-up is longer than 300 characters (likely a new task)
 - it contains a URL, a code block, or a file path
-- the most recent `_metrics/*.json` already has a non-null `feedback` field
+- the most recent run-metrics file (`_metrics/YYYY-MM-DDTHHMMSSZ.json`, not
+  `audit-*.json`) already has a non-null `feedback` field
 
 | User says | Infer | Examples |
 |---|---|---|
 | Strong disagreement | `fail` | "that's wrong", "incorrect", "no, that's not right" |
-| Mild correction | `partial` | "actually...", "not quite", "you missed...", "try again" |
+| Mild correction | `partial` | "actually...", "not quite", "you missed...", "incomplete", "try again" |
+| Negated ("that's not incorrect", "I don't think that's wrong") | no action | |
 | Anything else | no action | |
 
-On a signal, record feedback with the same logic as `/locus-feedback`, with the
-note `inferred (confidence: <N>): "<message>"`. Do not announce it unless asked.
-An explicit `/locus-feedback` always overwrites an inferred entry.
+Apply these rules yourself; there is no command to call. The full pattern
+list and confidence rules are in `spec/inferred-feedback.md`. On a signal,
+record feedback with the same logic as `/locus-feedback`, with the note
+`inferred (confidence: <N>) — "<message>"` (confidence to one decimal, message
+cut to 100 characters plus `…`). Do not announce it unless asked. An explicit
+`/locus-feedback` always overwrites an inferred entry.
+
+---
+
+## Step 10, suggest an audit (experimental)
+
+At the end of a run, read `<palace>/_metrics/_last-audit.txt` (one ISO 8601
+timestamp, written by `locus-audit`). Suggest running `/locus-audit` in one
+line when any of these hold:
+
+- the file is missing and `_metrics/` has at least one run-metrics file
+- 20 or more run-metrics files in `_metrics/` are named later than that timestamp
+- a room you read this run has more than 5 session logs or a main file over 150 lines
+- this was a Type A query and you read more than 3 files
+
+Only suggest; never run the audit yourself.
 
 ---
 
@@ -321,4 +343,6 @@ End every Locus operation with a one-line summary:
 Locus: recalled <N> hits, read <N> files (<M> lines). Wrote to <file(s)>. [Consolidation needed: yes/no]
 ```
 
-The Agent SDK metrics collector and the benchmark runner both read this line.
+This line is for the user and for anyone reading the transcript. Nothing
+parses it: the Agent SDK metrics collector records file reads from its own
+`Read` tool hook, not from this line.

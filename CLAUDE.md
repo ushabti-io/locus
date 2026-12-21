@@ -25,13 +25,15 @@ Seven packages under `locus/`. Six of them have their own `main.py`;
 | `locus/agent/` | Agent SDK entrypoint (the `locus` CLI when no subcommand matches), run metrics |
 | `locus/audit/` | Palace health auditor (`locus-audit` CLI): scanner, scorer, report |
 | `locus/conform/` | OKF conformance: `locus lint` and `locus index` (rules, fixer, generators) |
-| `locus/feedback/` | Inferred disagreement-signal classifier consumed by the Locus skill layer (see `spec/inferred-feedback.md`); not imported by the Agent SDK runtime, no `main.py` |
+| `locus/feedback/` | Reference implementation of the inferred disagreement-signal rules in `spec/inferred-feedback.md`; the Locus skill applies the same rules in prose (it cannot call this code), and only the unit tests import it. Not imported by the Agent SDK runtime, no `main.py` |
 | `locus/mcp/` | MCP server (`locus-mcp` CLI): palace resolution, path safety, tool handlers |
 | `locus/recall/` | `locus recall`: SQLite FTS5 index shared with the `memory_search` MCP tool |
 | `locus/security/` | Ed25519 signing system (`locus-security` CLI): keys, taint, nonce, middleware |
 
-Plus `locus/cli.py` (console-script dispatch, see below) and `locus/utils.py`
-(shared helpers, e.g. `slug_from_path`).
+Plus three top-level modules: `locus/cli.py` (console-script dispatch, see below),
+`locus/scaffold.py` (`locus init`, and the packaged templates `locus-security
+init-config` writes), and `locus/utils.py` (stdlib-only shared helpers, e.g.
+`slug_from_path`, `has_exact_file`, `protected_path_reason`).
 
 ## Console scripts and dispatch
 
@@ -50,17 +52,15 @@ an import that drags in `claude_agent_sdk` above the dispatch table.
 
 ```sh
 make test   # uv run pytest tests/unit/ -q
-make lint   # uv run ruff check locus/ tests/
+make lint   # uv run ruff check locus/ tests/ scripts/
 ```
 
 Equivalent to running `uv sync --extra dev` once, then the two `uv run` commands
-directly. CI runs the test suite on Python 3.11 and 3.12 (`.github/workflows/ci.yml`).
-There is no repo-wide ruff config file, so `make lint` enforces ruff's own defaults,
-not a tuned rule set.
-
-`ruff` is not currently in the `dev` extra in `pyproject.toml`, so on a clean
-checkout `make lint` fails to spawn until that is fixed. Until then, run
-`uvx ruff check locus/ tests/` instead.
+directly. CI runs lint and then the test suite on Python 3.11 and 3.12
+(`.github/workflows/ci.yml`). `ruff` is in the `dev` extra, and
+`[tool.ruff.lint]` in `pyproject.toml` pins the rule set (`E4`, `E7`, `E9`, `F`),
+so a user-level ruff config or a ruff release that changes its defaults does not
+change what `make lint` checks.
 
 ## Conventions easy to get wrong
 
@@ -83,7 +83,9 @@ checkout `make lint` fails to spawn until that is fixed. Until then, run
 ## Where the normative specs live
 
 `spec/` is the current, authoritative specification set (index format, room
-conventions, size limits, recall ranking, lint/index rules, MCP server contract,
-audit algorithm, security). `SPECIFICATION.md` at the repo root was the original
+conventions, size limits, write modes, recall ranking, lint/index rules, MCP server
+contract, audit algorithm, health report, metrics, inferred feedback, reference
+analysis). The security design is not in `spec/`; it lives in
+[`docs/security.md`](docs/security.md). `SPECIFICATION.md` at the repo root was the original
 v0.1 design brief and is now historical; it has moved to
 [`docs/history/SPECIFICATION.md`](docs/history/SPECIFICATION.md).

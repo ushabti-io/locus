@@ -4,6 +4,8 @@
 
 - `chore`: updated repository, wiki, issue tracker, CI badge, MCP registry name (`io.github.ushabti-io/locus`), and GHCR image (`ghcr.io/ushabti-io/locus-mcp`) references after the move from the Nano-Nimbus organization to `ushabti-io`.
 - `docs`: rewrote `CLAUDE.md` to match the shipped module layout and CLI commands, and archived `SPECIFICATION.md` to `docs/history/SPECIFICATION.md` as superseded by `spec/` (#60).
+- `chore(lint)`: `[tool.ruff.lint]` in `pyproject.toml` pins the rule set (`E4`, `E7`, `E9`, `F`); the 15 findings it reported are fixed, and CI now runs `ruff check locus/ tests/ scripts/` before the tests.
+- `docs`: December 2026 claims sweep. `CLAUDE.md` no longer says ruff is missing from the `dev` extra or that `spec/` holds the security design, and names `locus/scaffold.py`; CONTRIBUTING lists the real test files and the three places the version lives (`pyproject.toml`, `Dockerfile`, `server.json`); the README roadmap covers v0.10 and v0.11 and no longer claims a K8s deploy the repo does not contain; `spec/mcp-server.md` fixes the Claude Desktop example (`uvx locus-mcp`), drops the claim that session logs can be written over MCP, and documents the leading-`/`, 500 KB, case-sensitive extension and listing behaviours; `spec/write-modes.md` and `spec/room-conventions.md` say what tooling does not enforce; `smithery.yaml` and `locus-mcp` help list all five palace resolution steps.
 
 ### Security hardening
 
@@ -18,6 +20,66 @@ Fixes from the December 2026 claims review, where the code did not do what
 - `fix(mcp)`: under `--security`, `memory_search` hits are now tagged `[TRUSTED]` or `[DATA]` per file; fallback search output is tagged `[DATA]`.
 - `fix(agent)`: under `--security`, Write, Edit, MultiEdit and NotebookEdit calls targeting `.sig/`, `.security/`, the key store or `locus-security.yaml` are denied. Bash is still not path-guarded; this is documented.
 - `docs`: corrected `docs/security.md`, the `locus-security` skill, README, CONTRIBUTING, architecture, onboarding and `spec/mcp-server.md` to match (seven hard rules, the real SECURITY CONTEXT header, conditional auto-signing, `init-config`, the `memory_write` boundary not yet enforced).
+
+Follow-up fixes:
+
+- `fix(mcp)`: a `memory_search` hit was tagged `[TRUSTED]` by verifying the file on disk while its title, description and snippet came from the recall index, which can be stale (a refresh that loses the SQLite lock searches the old index). An unsigned draft cached before the file was replaced and signed came back `[TRUSTED]`, and auto-signing stayed on. A hit is now `[TRUSTED]` only when the index row's content hash matches the file and the signature covers that same text; otherwise it is `[DATA]` and counts as unverified.
+- `fix(mcp)`: palace resolution step 5 (`~/.locus`) bypassed the bootstrap rules of steps 1 to 3: a read-only `~/.locus` raised `PermissionError` at startup, an existing empty one got only `INDEX.md`, and a signed one got an unsigned `INDEX.md` that failed `verify-all`. It now follows the same rules. The locus skill no longer calls the skeleton "50-line" and says a signed palace is never bootstrapped.
+- `fix(mcp)`: `memory_list` and palace bootstrapping tested for `INDEX.md` with `Path.is_file()`, which on macOS and Windows also matches an OKF `index.md`. They now compare names exactly (`locus.utils.has_exact_file`), and bootstrapping never writes `INDEX.md` over a differently-cased file.
+- `fix(mcp)`: the `memory_search` fallback (taken when FTS5 is missing or the index raises `RecallError`, now documented as such) passed the query to ripgrep as a regex and without the 200-character limit, and both the ripgrep and Python fallbacks searched `_metrics/` and other directories the index skips. The query is now a literal (`--fixed-strings`), case-insensitive in both backends, length-checked up front, and the fallbacks walk the same directories as the index.
+- `fix(recall)`: a `.locus.toml` that declares no `roots` (for example only `[lint] archive_globs`) stopped root resolution, so `locus recall` and `locus lint` exited 1 with "has no [recall] table declaring roots" even with `LOCUS_PALACE` set, and the message was wrong when a `[lint]` table existed. Such a file now falls through to `LOCUS_PALACE`, as `spec/recall.md` says, and the error names every table it looked in.
+- `fix(security)`: removed the `memory_write` boundary, which was parsed but never enforced, from `BoundaryConfig`, `templates/locus-security.yaml` and the `docs/security.md` config example. Existing configs that still set `boundaries.memory_write` load unchanged; the key is ignored (logged at debug).
+- `refactor(security)`: `security/signing.py` dropped its private copy of the slug function and uses `locus.utils.slug_from_path`.
+- `docs(security)`: added a "Known Limitations" section to `docs/security.md`: no replay or rollback protection (an older file restored with its older sidecar still verifies; `signed_at` and `palace_slug` are not checked), Bash is not path-guarded in Agent SDK mode, MCP directory listings are untagged, and the MCP server has no session nonce.
+- `docs(security)`: `allow_unsigned_reads` was described three different ways. `docs/security.md` and the template now say what the code does: it is consulted only when `memory_read` is CRITICAL, where `false` refuses unverified files and `true` serves them tagged `[CRITICAL-DATA]`; under the default `memory_read: AUDITED` it has no effect.
+- `docs`: corrected the sidecar format in `docs/security.md` and `CONTRIBUTING.md` (sorted keys, `content_sha256`/`signature_b64`/`rel_path`/`palace_slug` with its leading dash, sidecar at `<dir>/.sig/<filename>.sig`), the `locus-security` subcommand list (`init-config`), the security module dependency list, and the `docs/security.md` file map (`test_cli.py`, `test_hardening.py`).
+
+### lint and index fixes
+
+Fixes from the December 2026 claims review, where `locus lint`, `locus index`
+and the recall frontmatter parser did not do what `spec/` promised:
+
+- `fix(conform)`: `locus lint --fix` no longer rewrites a CRLF file with LF line endings. Files are read and written without newline translation, so only the inserted line changes.
+- `fix(conform)`: `--fix` no longer inserts a second `type:` when the key is present but empty, and an empty `type:` or `status:` is no longer reported as fixable. Present but empty keys are left for a human, as `--fix` never rewrites an existing key.
+- `fix(recall)`: the frontmatter parser now reads flow mappings (`generated: { by: x }`, `verified: [{by: human:a}]`) as mappings, so lint checks them and `--fix` can fill `generated.at` in flow style. Commas inside quotes no longer split a flow list.
+- `fix(recall)`: the trust tier now accepts the `verified` shapes lint accepts. A bare `verified:` mapping ranks as reviewed instead of `unverified`; a bare string such as `verified: human:alice`, which lint rejects, no longer ranks as `human-reviewed`. The index schema version is bumped to "2", so an existing recall cache is rebuilt on first use and no stale tiers survive the upgrade.
+- `fix(conform)`: `locus index` refuses a palace that uses sub-indices (`global/INDEX.md`, `projects/<name>/INDEX.md`) with exit 1 instead of overwriting its root `INDEX.md` with a flat room table. Generating sub-indices is not supported yet.
+- `fix(conform)`: a room's frontmatter `description` is used whole in `INDEX.md` instead of being cut to one sentence and 120 characters. The first-sentence fallback no longer breaks on `e.g.`, `i.e.`, `etc.` or `vs.`.
+- `fix(conform)`: the existing root `INDEX.md` is read with an exact, case-sensitive name match, so an OKF `index.md` is never mistaken for it on macOS or Windows.
+- `fix(scaffold)`: `example-palace/INDEX.md`, which `locus init` copies, now matches `locus index` output, so a fresh palace passes `locus index --check`.
+- `feat(conform)`: `locus lint --kind okf|palace|memory` overrides root detection, as the spec already said it did.
+- `docs`: `spec/lint-and-index.md`, `spec/size-limits.md`, `spec/index-format.md` and `spec/recall.md` now match the code: `okf.index-entry` descriptions are optional, `okf.log-heading` checks `##` headings, `MEMORY.md` has a 150/200 limit, and the canonical fact file limit is a guideline lint cannot enforce. The README sample `locus lint` output is now real output, and the `locus-palace-init` and `locus-consolidate` skills describe room descriptions and sub-indexed palaces correctly.
+
+### Audit, metrics and feedback fixes
+
+Fixes from the December 2026 claims review of `locus-audit`, run metrics and
+inferred feedback:
+
+- `fix(metrics)`: `files_read[].path` is now relative to the palace root (the absolute path moved to a new `abs_path` field). Before, it held the absolute path, so the audit never matched a real run to a room and per-room retrieval and feedback signals stayed empty.
+- `fix(metrics)`: `lines` is null for files that are not valid UTF-8, as `spec/metrics-schema.md` says, instead of counting binary files with replacement characters.
+- `fix(agent)`: `agent.model` is filled from the SDK's `init` system message or the first top-level assistant message; it was always null.
+- `fix(audit)`: runs match rooms by whole path segment (`projects/bi` no longer matches `projects/big`), and both new relative and older absolute `files_read` paths are accepted.
+- `fix(audit)`: a palace stored under a directory named `sessions`, `_metrics` or `archived` found 0 rooms; the skip check now uses palace-relative path parts.
+- `fix(audit)`: `oldest_session_days` uses the `YYYY-MM-DD` date in the session log filename, with mtime only as a fallback.
+- `fix(audit)`: `--room` matches palace-relative room paths by segment instead of a substring of the absolute path.
+- `fix(audit)`: `locus-audit --json` prints only JSON on stdout; "Reports written" goes to stderr.
+- `fix(audit)`: the markdown report now follows `spec/health-report-format.md`: `Audited:` in seconds with `Z`, pass rate with `(n/m rated runs)`, labelled INDEX and signal cells (`❌ over limit (200)`), actions that name the value, limit and room, a minimal report without metrics rows, and correct singular/plural for unstructured directories. `lines_loaded_avg` stays in the JSON sidecar and is now documented.
+- `fix(feedback)`: the inferred-feedback classifier now matches its spec: `incomplete` and `not what i` match anywhere, any file path (including `/etc/hosts`, `~/x`, `src/x.py`) suppresses inference, "exact" means the whole message, and negated matches ("that's not incorrect") are ignored. The note format is unified across spec, code and skill.
+- `docs`: the locus skill gains Step 10, which reads `_metrics/_last-audit.txt` and suggests `/locus-audit` per the spec's trigger conditions; before, the audit specs and skill said this happened but nothing did it. The skill no longer claims the metrics collector reads its `Locus: recalled ...` line. The locus-feedback skill picks the latest `YYYY-MM-DDTHHMMSSZ.json` run file, never `audit-*.json`.
+- `docs`: `spec/metrics-schema.md` health thresholds describe what the code implements (the pass-rate-drop check is not implemented; depth > 5 applies to Type B, C and D). `spec/audit-algorithm.md` says unstructured directories are those containing `.md` files. `docs/architecture.md` uses "> 5 logs" like the rest of the docs, and `docs/onboarding.md` calls `locus-consolidate` a skill, not a command.
+
+### Benchmarks: corrected numbers, reproducible runs
+
+Fixes from the December 2026 claims review of `docs/benchmarks.md`, the README
+benchmark section and the charts:
+
+- `fix(bench)`: `bench-mcp.py` wrote into `tests/fixtures/palace/scratch` and then deleted it, and `--security` crashed on a clean checkout (no `locus-security.yaml`). It now serves a temporary copy, and `--security` writes a config, a keypair and signatures into that copy and checks for `[TRUSTED]` tags before timing. It runs one warm-up pass and `--repeat N` timed passes (default 5), reports the mean of per-case medians plus median, p95 and max, records OS, Python, SQLite, FTS5 and CPU in the JSON, and exits 1 on any failure. The unused `expect_hit_count` field is gone.
+- `feat(bench)`: `bench-compare.py` adds search-first arms (`memory_search` with the question, then read the top hit) for both fixtures, counts characters as well as lines, and writes a per-kind summary and the environment into its JSON.
+- `fix(bench)`: `generate-charts.py` drew hard-coded v0.7.1-era numbers when run with no arguments, so the committed charts disagreed with the text, and `--out-dir` outside the repo crashed. It now reads only `docs/bench/` files (or the ones passed in), and all three charts are regenerated.
+- `docs`: `docs/benchmarks.md` rewritten from new runs (`docs/bench/compare-v0.11.0-dev.json`, `v0.11.0-dev-base.json`, `v0.11.0-dev-security.json`, `docs/bench/repeats/`), with the host recorded and a "What this does and doesn't show" section. Corrections: the palace total is 813 lines, not 822 (avg 90.3, 52.7% fewer lines than flat over all nine questions; the README had called that the figure for specific queries, which is 54.6%); search runs on in-process SQLite FTS5, not an `rg` subprocess, so the "7x faster than search" and ripgrep explanations are gone; the security-overhead explanations (batch "2–3 files per case", search "tagging cost") did not match the code and are replaced by what the measurements show; only `bench-compare.py` has a flat baseline.
+- `docs`: `v0.7.1.json` is marked reconstructed (it was typed in from the old fallback numbers) and `v0.9.0-security.json` gets its missing `version` key.
+- `docs`: `tests/results/2026-03-02.md` (the v0.2.0 manual run) divided 16 queries by 15. Recomputed from its own per-query results: palace 14/16 pass (87.5%), 0 fail; flat 12/16 pass (75%), 3/16 fail (A1, C1, C2); palace averages 3.0 files and 131.6 lines (−28%). `tests/run-benchmark.md` now says 16 queries in four types and names `tests/fixtures/flat-palace`.
+- `docs`: the `locus-release` skill expected 40 bench-mcp cases (there are 45) and read `r["palace"]["pass_rate"]`, which `bench-compare.py` never wrote; it now checks the real JSON fields and names all three charts. CONTRIBUTING's chart filenames, JSON schema and expected results are corrected.
 
 ### `locus lint` and `locus index`: OKF conformance and generated indexes
 
@@ -809,6 +871,8 @@ First pytest infrastructure: `tests/unit/test_metrics.py` (33 tests).
 - Python Agent SDK: `locus.agent` package, `locus` CLI, metrics collector
 - Benchmark: 15-query palace vs flat fixture; palace 87% pass / 0% fail,
   flat 73% pass / 13% fail
+  (Correction, 2026-12-19: the run had 16 queries; recomputed, palace 87.5% pass / 0% fail,
+  flat 75% pass / 19% fail. See `tests/results/2026-03-02.md`.)
 
 ---
 

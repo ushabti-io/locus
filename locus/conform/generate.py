@@ -11,6 +11,8 @@
     ``spec/size-limits.md``.  Over budget is an error rather than a truncated
     file: the spec's answer is sub-indices, and silently dropping rooms would
     make the palace unnavigable in exactly the case where navigation matters.
+    A palace that already uses sub-indices is refused rather than flattened:
+    generating sub-indices is not implemented yet.
 
 ``MEMORY.md``
     The Claude Code auto-memory index, one line per topic file.  Claude Code
@@ -28,6 +30,7 @@ HTML comment) is carried across instead of being regenerated.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -38,12 +41,14 @@ from .model import (
     Doc,
     collapse,
     first_heading,
+    first_paragraph,
     has_file,
     humanize,
     iter_dirs,
     iter_markdown,
     load_doc,
     root_kind,
+    text_of,
 )
 
 OKF_VERSION = "0.2"
@@ -91,10 +96,39 @@ def _planned_palace_index(root: Path) -> dict[Path, str]:
     a generator that empties the file it is meant to maintain is worse than one
     that declines.
     """
+    sub_indices = palace_sub_indices(root)
+    if sub_indices:
+        listed = ", ".join(path.relative_to(root).as_posix() for path in sub_indices)
+        raise IndexError_(
+            f"{root} uses sub-indices ({listed}). locus index does not generate "
+            "a sub-indexed palace yet, and regenerating the root INDEX.md as a "
+            "flat room table would discard its pointers. Maintain these INDEX.md "
+            "files by hand, or leave this root out of locus index."
+        )
     containers = (root / "global", root / "projects", root)
     if not any(_rooms(root, container) for container in containers):
         return {}
     return {root / "INDEX.md": render_palace_index(root)}
+
+
+def palace_sub_indices(root: Path) -> list[Path]:
+    """The sub-index files ``spec/index-format.md`` describes, where present.
+
+    ``global/INDEX.md`` and ``projects/<name>/INDEX.md`` mean the root index
+    lists sub-indices rather than rooms.  The names are compared exactly, so
+    an OKF ``index.md`` in a room never reads as one on a case-insensitive
+    filesystem.
+    """
+    found: list[Path] = []
+    global_dir = root / "global"
+    if global_dir.is_dir() and has_file(global_dir, "INDEX.md"):
+        found.append(global_dir / "INDEX.md")
+    projects = root / "projects"
+    if projects.is_dir():
+        for child in sorted(projects.iterdir(), key=lambda p: p.name):
+            if child.is_dir() and has_file(child, "INDEX.md"):
+                found.append(child / "INDEX.md")
+    return found
 
 
 def _planned_memory_index(root: Path) -> dict[Path, str]:
@@ -203,7 +237,7 @@ def _render_okf_index(
 
 def render_palace_index(root: Path) -> str:
     """The palace routing table, preserving the prose around it."""
-    existing = _read(root / "INDEX.md")
+    existing = _read(root, "INDEX.md")
     title = first_heading(existing) or humanize(root.name)
     scope = _palace_scope(existing) or f"Memory palace for {humanize(root.name)}."
     consolidated = _palace_consolidated(existing)
@@ -242,7 +276,9 @@ def render_palace_index(root: Path) -> str:
         raise IndexError_(
             f"{root / 'INDEX.md'} would be {length} lines, over the "
             f"{INDEX_LINE_LIMIT}-line limit. Split the palace into sub-indices "
-            "(global/INDEX.md, projects/<name>/INDEX.md) per spec/index-format.md."
+            "(global/INDEX.md, projects/<name>/INDEX.md) per spec/index-format.md; "
+            "locus index does not maintain a sub-indexed palace, so keep those "
+            "files by hand."
         )
     return content
 
@@ -257,9 +293,26 @@ def _rooms(root: Path, container: Path) -> list[tuple[str, str]]:
             continue
         if not _has_content(child):
             continue
-        description = _first_sentence(_dir_description(root, child))
-        rooms.append((child.name, _truncate(description, ROOM_DESCRIPTION_LIMIT)))
+        rooms.append((child.name, _room_description(root, child)))
     return rooms
+
+
+def _room_description(root: Path, room: Path) -> str:
+    """A room row's description, per ``spec/lint-and-index.md``.
+
+    The main file's frontmatter ``description`` is used whole: the author
+    wrote it for exactly this cell.  Without one, the first sentence of the
+    opening paragraph stands in, cut at ``ROOM_DESCRIPTION_LIMIT`` because a
+    paragraph's first sentence was not written to fit a table cell.
+    """
+    for name in (f"{room.name}.md", "README.md"):
+        if has_file(room, name):
+            doc = load_doc(root, room / name)
+            declared = text_of(doc.frontmatter.get("description"))
+            if declared:
+                return collapse(declared)
+            return _truncate(_first_sentence(first_paragraph(doc.body)), ROOM_DESCRIPTION_LIMIT)
+    return ""
 
 
 def _room_table(rooms: list[tuple[str, str]], prefix: str) -> list[str]:
@@ -341,27 +394,44 @@ def render_memory_index(root: Path) -> str:
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _read(path: Path) -> str:
+def _read(directory: Path, name: str) -> str:
+    """Read ``directory/name`` only when a file with exactly that name exists.
+
+    On a case-insensitive filesystem ``root / "INDEX.md"`` would open an OKF
+    ``index.md`` and carry its title and prose into the palace index.
+    """
+    if not has_file(directory, name):
+        return ""
     try:
-        return path.read_text(encoding="utf-8")
+        return (directory / name).read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         return ""
 
 
+# Words that end in a period without ending the sentence.
+_ABBREVIATIONS = frozenset(
+    {"e.g.", "i.e.", "etc.", "vs.", "cf.", "approx.", "incl.", "esp.", "dr.", "mr.", "ms."}
+)
+_SENTENCE_END_RE = re.compile(r"[.!?](?=\s|\Z)")
+
+
 def _first_sentence(value: str) -> str:
-    """The first sentence of a description.
+    """The first sentence of a paragraph.
 
     A room row is one table cell, and a paragraph cut at a character count
     ends mid-word.  ``spec/index-format.md`` asks for one line describing what
     the room contains, which is what the first sentence of a main file's
-    opening paragraph almost always is.
+    opening paragraph almost always is.  A period after a common abbreviation
+    (``e.g.``, ``i.e.``, ``etc.``, ``vs.``) or a single-letter initial does not
+    end the sentence.
     """
     value = collapse(value)
-    for position, character in enumerate(value):
-        if character != "." or position + 1 == len(value):
+    for match in _SENTENCE_END_RE.finditer(value):
+        end = match.end()
+        word = value[: end].rsplit(" ", 1)[-1].lower().lstrip("([\"'")
+        if match.group() == "." and (word in _ABBREVIATIONS or len(word) == 2):
             continue
-        if value[position + 1] == " " and not value[max(0, position - 2) : position].endswith(" "):
-            return value[: position + 1]
+        return value[:end]
     return value
 
 
@@ -384,6 +454,7 @@ __all__ = [
     "Generated",
     "IndexError_",
     "generate_root",
+    "palace_sub_indices",
     "render_memory_index",
     "render_okf_indexes",
     "render_palace_index",

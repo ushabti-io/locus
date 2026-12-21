@@ -151,8 +151,11 @@ trailing comment) is preserved, and only index files are ever written. The
 table rows themselves are not preserved across runs, only regenerated: every
 room's row comes from its frontmatter `description` as it stands right now,
 old rooms included, so a hand-edited table cell does not survive the next run.
-A freshly imported room has no `description` yet (Step 5b writes none), so its
-row prints blank until you add one and re-run.
+A freshly imported room has no frontmatter `description` yet (Step 5b writes
+none), so its row falls back to the first sentence of the main file's opening
+paragraph, and prints blank only when the main file has no prose paragraph.
+Add a `description` and re-run when that sentence does not say what the room
+contains.
 
 Follow it with a conformance pass over the imported rooms:
 

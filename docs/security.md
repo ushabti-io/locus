@@ -18,7 +18,7 @@ Ed25519 signature and every session a unique cryptographic nonce.
 | **Nonce exfiltration** | Agent reads session nonce from system prompt and writes it to a file or network call | Agent SDK: nonce checked in every tool's output (one PostToolUse hook with no matcher); triggers hard stop on detection. The MCP server has no nonce, so this layer is SDK-only. |
 | **Multi-turn drift** | Accumulated untagged context gradually shifts agent behaviour | Per-session one-way latches: once any unverified content enters the session, auto-signing stops for the rest of it, so `[DATA]` cannot be laundered into `[TRUSTED]` |
 | **Key and policy tampering** | Agent or MCP client reads the private key, or rewrites `locus-security.yaml` to turn verification off | MCP refuses reads of `.security/`, `*.pem`, `*.key` and the key store, and refuses writes to `locus-security.yaml`, `.sig/`, `.security/` and the key store. The Agent SDK denies Write/Edit to the same targets. Bash is not guarded; withhold Bash where that matters. |
-| **Unsigned-file trust escalation** | Agent treats unsigned file as authoritative | `allow_unsigned_reads: false` (default) — unsigned reads tagged `[DATA]` |
+| **Unsigned-file trust escalation** | Agent treats unsigned file as authoritative | Unverified files are never tagged `[TRUSTED]`: with the default `memory_read: AUDITED` they are served tagged `[DATA]`; with `memory_read: CRITICAL` they are refused unless `allow_unsigned_reads: true`, which serves them tagged `[CRITICAL-DATA]` |
 
 ---
 
@@ -161,14 +161,18 @@ Signed files get a companion `.sig/<filename>.sig` (YAML) alongside them:
 
 ```yaml
 # Locus signature sidecar — do not edit manually
-protocol: locus-sig-v1
-key_id: locus-2026-03-11
-palace_slug: home-user-locus
-rel_path: global/networking/networking.md
 content_sha256: e3b0c44298fc1c149afb...
-signed_at: "2026-03-11T12:00:00+00:00"
+key_id: locus-2026-03-11
+palace_slug: -home-user-locus
+protocol: locus-sig-v1
+rel_path: global/networking/networking.md
 signature_b64: AAABBB...
+signed_at: '2026-03-11T12:00:00+00:00'
 ```
+
+Keys are written in sorted order (`yaml.dump`'s default). `palace_slug` is
+the palace's absolute path with every `/` replaced by `-`, so it starts with
+a dash. `signature_b64` is URL-safe base64.
 
 **Canonical signing payload** (newline-delimited, UTF-8):
 ```
@@ -230,7 +234,6 @@ key_store: ".security/keys/"
 
 boundaries:
   memory_read:     AUDITED     # Palace files → [DATA] unless signed
-  memory_write:    CRITICAL    # Parsed but not yet enforced; write policy is auto_sign_writes plus the path guards
   tool_output:     AUDITED     # Bash, subprocess output → [DATA]
   user_input:      PERMISSIVE  # CLI user messages — pass through untagged
   external_data:   CRITICAL    # WebFetch, curl → blocked by default
@@ -258,8 +261,24 @@ signing:
   enabled: true               # false = never auto-sign
   auto_sign_writes: true      # code default is false; the template opts in
   verify_on_read: true
-  allow_unsigned_reads: false  # true = unsigned files get [DATA] not blocked
+  allow_unsigned_reads: false  # only matters when memory_read is CRITICAL; see below
 ```
+
+Writes have no boundary entry. Write policy is `signing.auto_sign_writes`
+plus the path guards (`.sig/`, `.security/`, the key store and
+`locus-security.yaml` are never writable by an agent or MCP client). Older
+configs that still set `boundaries.memory_write` load without error; the key
+is ignored.
+
+**`allow_unsigned_reads`** is consulted only when the `memory_read` boundary's
+enforcement rule blocks, which is the case for `memory_read: CRITICAL` with
+the default enforcement rules. Then `false` (the default) refuses an
+unverified palace file: the Agent SDK denies the Read, `memory_read`,
+`memory_list` and `memory_batch` return a `[SECURITY ERROR]` instead of the
+text, and `memory_search` withholds the hit's text. `true` serves the file
+tagged `[CRITICAL-DATA]` (the CRITICAL rule's tag) and, in Agent SDK mode, sets the one-way `session_tainted` latch. Under the default
+`memory_read: AUDITED` the setting has no effect: unverified files are always
+served, tagged `[DATA]`.
 
 **Criticality levels:**
 
@@ -301,7 +320,7 @@ locus-mcp --palace ~/.locus --security
 When `--security` is present, the MCP server:
 - Verifies signatures on `memory_read`, `memory_list` (file paths), and `memory_batch`
 - Injects `[TRUSTED]` or `[DATA]` prefix into returned content
-- Tags each `memory_search` hit `[TRUSTED]` or `[DATA]`; when `memory_read` is CRITICAL and unsigned reads are not allowed, an unverified hit's text is withheld. Fallback (non-FTS5) search output is tagged `[DATA]` as a whole
+- Tags each `memory_search` hit `[TRUSTED]` or `[DATA]`. A hit is `[TRUSTED]` only when the file verifies *and* the recall index row it came from was built from that same signed content; a stale row (for example one left behind when a refresh lost the SQLite lock) is served as `[DATA]`. When `memory_read` is CRITICAL and unsigned reads are not allowed, an unverified hit's text is withheld. Fallback search output (used when FTS5 is missing or the index cannot be opened or queried) is tagged `[DATA]` as a whole
 - With `auto_sign_writes: true`, signs `memory_write` results until the server has served unverified content; the write result ends `(signed)` or `(not signed: ...)`
 - Blocks `.sig/` and `.security/` directories and `locus-security.yaml` from MCP client writes
 
@@ -386,6 +405,37 @@ but are not on the runtime path.
 
 ---
 
+## Known Limitations
+
+These are gaps in what the security system guarantees today. They are
+documented rather than closed because each needs new design, not a fix.
+
+- **No replay or rollback protection.** A signature attests "this key signed
+  this content at this palace-relative path", nothing more. Restoring an older
+  version of a file together with its older `.sig/` sidecar still verifies
+  `[TRUSTED]`. `signed_at` is recorded and signed but never compared against
+  anything (there is no freshness window and no per-file version counter), and
+  `palace_slug` is not checked against the palace being served (on purpose, so
+  a palace can be moved or mounted elsewhere), so a file and sidecar copied
+  from another palace signed with the same key, at the same relative path, also
+  verify. Treat write access to the palace directory itself as trusted.
+- **Bash is not path-guarded in Agent SDK mode.** The pre-write guard covers
+  Write, Edit, MultiEdit and NotebookEdit. A Bash command can still read the
+  private key or overwrite `.sig/`, `.security/` and `locus-security.yaml`.
+  Its output is tagged `[DATA]` and stops auto-signing, but the command runs.
+  Withhold Bash (or set `tool_output: CRITICAL`, which blocks it) where that
+  matters.
+- **MCP directory listings are untagged.** `memory_list` on a room returns the
+  entry names with no `[TRUSTED]`/`[DATA]` tag and does not count as serving
+  unverified content, even though file names are attacker-controllable text.
+  Only file contents are verified.
+- **The MCP server has no session nonce.** There is no signed SECURITY CONTEXT
+  block and no nonce-exfiltration check over MCP; that layer exists only in
+  Agent SDK mode. MCP clients get trust tags, the read and write path guards,
+  and the per-process auto-sign latch.
+
+---
+
 ## Audit Log
 
 Every security event during a session is appended to `SecurityContext.audit_log`
@@ -431,5 +481,7 @@ tests/unit/security/
 ├── test_signing.py      sign/verify, tamper detection, retired-key verification
 ├── test_nonce.py        Nonce uniqueness, URL-safety, system prompt injection
 ├── test_taint.py        Taint classification, nonce detection, tracker state
+├── test_cli.py          locus-security CLI: init-keys, sign-all, verify-all, rotate-keys, ...
+├── test_hardening.py    Regression tests for the December 2026 security review fixes
 └── test_review_fixes.py Regression tests for all P1/P2 review findings
 ```

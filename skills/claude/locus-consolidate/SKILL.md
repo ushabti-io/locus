@@ -132,7 +132,12 @@ locus lint  --root <palace-root>           # size limits and OKF conformance
 ```
 
 `locus index --root <palace-root>` (without `--check`) regenerates the index
-files that drifted, so Step 6 can be delegated to it rather than done by hand.
+files that drifted, so Step 6 can be delegated to it rather than done by hand,
+with two conditions. The row description comes from the room main file, its
+frontmatter `description`, else the first sentence of its opening paragraph,
+so make the Step 6 edit there: a hand-edited `INDEX.md` cell is overwritten on
+the next run. And a palace that uses sub-indices (`global/INDEX.md`,
+`projects/<name>/INDEX.md`) is refused with exit 1, so update those by hand.
 It writes index files only, never room content. A `locus.size-limit` error after
 consolidation means the merge pushed a canonical file past its hard limit: go
 back to Step 4 and extract.

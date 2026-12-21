@@ -54,39 +54,53 @@ If any file is stale, update it and commit with the version bump PR (not separat
 
 ### 4. Re-run MCP integration benchmark
 
+`bench-mcp.py` serves a temporary copy of `tests/fixtures/palace`; `--security` signs
+that copy itself, so no setup is needed and the fixture is never written to.
+
 ```bash
-# Write structured JSON results — avoids relying on text output format
-uv run python scripts/bench-mcp.py --json-out /tmp/bench-mcp-results.json
+uv run python scripts/bench-mcp.py --repeat 10 --version X.Y.Z-base
+uv run python scripts/bench-mcp.py --repeat 10 --security --version X.Y.Z-security
+# Writes docs/bench/vX.Y.Z-base.json and docs/bench/vX.Y.Z-security.json;
+# exits 1 if any case fails
 ```
 
 Then verify from the JSON:
 ```python
 import json
-r = json.load(open("/tmp/bench-mcp-results.json"))
-assert r["summary"]["passed"] == 40, f"Expected 40, got {r['summary']['passed']}"
-assert r["summary"]["p95_ms"] < 50, f"p95 latency regression: {r['summary']['p95_ms']}ms"
+for name in ("base", "security"):
+    r = json.load(open(f"docs/bench/vX.Y.Z-{name}.json"))
+    o = r["overall"]
+    assert o["passed"] == o["total"] == 45, f"{name}: {o['passed']}/{o['total']} passed"
+    print(name, o["avg_ms"], o["p95_ms"], r["environment"]["cpu"])
 ```
 
-- All 40 cases must pass. If any fail, investigate before releasing.
-- Flag if p95 > 50ms (latency regression; current baseline is ~16ms).
+- All 45 cases must pass in every timed pass. If any fail, investigate before releasing.
+- Latency depends on the host. Compare against the previous version's JSON only if its
+  `environment` block names the same machine; if it does, flag a p95 that has roughly
+  doubled. Do not compare against runs that have no `environment` block.
 
 ### 5. Re-run palace vs flat benchmark
 
 ```bash
-uv run python scripts/bench-compare.py --json-out /tmp/bench-compare-results.json
+uv run python scripts/bench-compare.py --json-out docs/bench/compare-vX.Y.Z.json
 ```
 
 Then verify from the JSON:
 ```python
 import json
-r = json.load(open("/tmp/bench-compare-results.json"))
-palace_pass = r["palace"]["pass_rate"]
-assert palace_pass >= 0.87, f"Palace pass rate regression: {palace_pass:.0%}"
+r = json.load(open("docs/bench/compare-vX.Y.Z.json"))
+s = r["summary"]["all"]
+assert s["palace"]["found"] == 9, f"palace found {s['palace']['found']}/9"
+assert s["flat"]["found"] == 8, f"flat found {s['flat']['found']}/9 (expected to miss session-n8n)"
+print("lines saved:", s["lines_saved_pct"], "% · chars saved:", s["chars_saved_pct"], "%")
 ```
 
-- Palace pass rate must be ≥ 87% (baseline from v0.6.0).
-- Flat miss rate must be ≥ 13% on Type C queries (regression if flat improves on Type C
-  means palace lost its structural advantage).
+- The scripted palace path must find all 9 answer strings. It is scripted to the right
+  file, so a miss means a fixture or a tool output changed, not a recall regression.
+- The flat arm should miss only `session-n8n` (the flat fixture leaves the session log
+  out). If the fixtures did not change, the line totals should not change either
+  (813 palace / 1719 flat at v0.11.0-dev); if they did, update `docs/benchmarks.md`
+  and the README benchmark section.
 
 ### 6. Regenerate charts
 
@@ -94,7 +108,10 @@ assert palace_pass >= 0.87, f"Palace pass rate regression: {palace_pass:.0%}"
 uv run python scripts/generate-charts.py
 ```
 
-- Regenerates `docs/img/lines-comparison.svg` and `docs/img/latency-by-category.svg`.
+- Regenerates `docs/img/lines-comparison.svg`, `docs/img/latency-by-category.svg` and
+  `docs/img/latency-trend.svg` from the newest `docs/bench/` files.
+- Update the numbers in `docs/benchmarks.md` to the new JSON, and say which file they
+  come from.
 - Stage and include in the release commit or a follow-up `chore(docs): update charts`.
 
 ### 7. Verify spec/mcp-server.md is current
@@ -166,8 +183,8 @@ grep "ARG LOCUS_MCP_VERSION" Dockerfile
 [ ] Dockerfile ARG LOCUS_MCP_VERSION matches release version
 [ ] PyPI: locus-mcp X.Y.Z live at pypi.org/project/locus-mcp/
 [ ] GHCR: ghcr.io/ushabti-io/locus-mcp:X.Y.Z image published
-[ ] bench-mcp.py: 40/40 pass, p95 < 50ms
-[ ] bench-compare.py: palace ≥ 87% pass
+[ ] bench-mcp.py: 45/45 pass, base and --security, JSON saved to docs/bench/
+[ ] bench-compare.py: palace 9/9, flat 8/9 found, JSON saved to docs/bench/
 [ ] docs/img/ charts regenerated
 [ ] spec/mcp-server.md current
 ```

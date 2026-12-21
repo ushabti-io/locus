@@ -216,7 +216,6 @@ def test_auto_sign_suppressed_when_session_tainted(security_ctx, secure_palace, 
     """post_write_hook must not sign if session has processed TAINTED content."""
     import anyio
     from locus.security.middleware import SecurityMiddleware
-    from locus.security.taint import TaintLevel, TaintRecord
 
     # Force auto_sign_writes on so we're testing the taint gate, not the flag
     security_ctx.config.signing.auto_sign_writes = True

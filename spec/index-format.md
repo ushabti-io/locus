@@ -72,6 +72,12 @@ projects/
 
 The root INDEX.md in this case lists sub-index paths, not individual rooms.
 
+`locus index` does not generate sub-indices yet. It detects a sub-indexed
+palace by the presence of `global/INDEX.md` or `projects/<name>/INDEX.md` and
+refuses to regenerate it (exit 1) rather than flatten the root back into a
+room table; see [`lint-and-index.md`](lint-and-index.md#indexmd-palace).
+These files are maintained by hand.
+
 ## Example
 
 ```markdown

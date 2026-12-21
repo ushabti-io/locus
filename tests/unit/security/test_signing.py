@@ -77,7 +77,6 @@ def test_verify_retired_key_still_works(palace, keypair):
     sign_file(target, palace, keypair)
 
     # Create a new active key, retire the old one
-    from locus.security.keys import KeyPair
     new_kp = generate_keypair(key_id="new-key")
     store_with_retired = KeyStore(
         active=new_kp,
@@ -103,3 +102,13 @@ def test_sign_retired_key_raises(keypair):
     )
     with pytest.raises(ValueError, match="no private key"):
         sign_system_prompt("prompt", retired, nonce="x")
+
+
+def test_signing_uses_shared_slug_helper():
+    # signing.py used to keep its own copy of the slug function; a palace
+    # slug must be computed one way everywhere (locus.utils).
+    from locus.security import signing
+    from locus.utils import slug_from_path
+
+    assert signing.slug_from_path is slug_from_path
+    assert not hasattr(signing, "_slug_from_path")

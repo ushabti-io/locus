@@ -57,12 +57,13 @@ Keep it under 50 lines. This is the only file loaded automatically.
 2. `LOCUS_PALACE` environment variable
 3. `.locus/` in the current working directory
 4. `~/.claude/projects/<slug>/memory/` — Claude Code auto-memory bridge (zero config)
-5. `~/.locus/` global palace (bootstrapped if absent)
+5. `~/.locus/` global palace (created if absent)
 
 Whichever directory steps 1, 2, 3, or 5 resolve to is given a skeleton
 `INDEX.md` when it has none (an empty directory also gets `global/` and
-`projects/`). Existing files are never modified, and a read-only root is
-logged and skipped. Step 4 is the exception: a Claude Code memory directory
+`projects/`). Existing files are never modified, a read-only root is
+logged and skipped, and a palace that already holds signature sidecars is
+left alone. Step 4 is the exception: a Claude Code memory directory
 already has `MEMORY.md` as its entry point and is owned by Claude Code, so
 Locus never writes into it during resolution.
 
@@ -117,7 +118,7 @@ useful than vague ones ("update the room").
 
 ## 6. Consolidation
 
-Run `locus-consolidate` (or invoke the skill) when:
+Invoke the `locus-consolidate` skill (`/locus-consolidate` in Claude Code; it is a skill, not a shell command) when:
 
 | Trigger | Threshold |
 |---|---|

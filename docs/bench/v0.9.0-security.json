@@ -44,5 +44,6 @@
       "avg_ms": 5.1
     }
   },
-  "security": true
+  "security": true,
+  "version": "0.9.0-security"
 }

@@ -12,7 +12,9 @@ startCommand:
         description: >-
           Absolute path to the memory palace root directory.
           If omitted the server falls back to the LOCUS_PALACE
-          environment variable, then ~/.locus/.
+          environment variable, then .locus/ in the working directory,
+          then the Claude Code auto-memory directory for the working
+          directory (~/.claude/projects/<slug>/memory/), then ~/.locus/.
   commandFunction: |-
     (config) => ({
       command: 'uvx',

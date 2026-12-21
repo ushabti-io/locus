@@ -24,10 +24,14 @@ key_store: ".security/keys/"
 # CRITICAL  — block unverified content; deny the tool call entirely
 # AUDITED   — allow but tag [DATA] and log; agent is warned
 # PERMISSIVE — pass through without tagging or logging
+#
+# Writes have no boundary: they are governed by signing.auto_sign_writes and
+# the path guards (.sig/, .security/, the key store and this file are never
+# writable by an agent or MCP client).  An older config that still sets
+# memory_write loads fine; the key is ignored.
 # ---------------------------------------------------------------------------
 boundaries:
   memory_read:     AUDITED     # Palace files without valid signatures → [DATA]
-  memory_write:    CRITICAL    # Parsed, not yet enforced; see signing.auto_sign_writes
   tool_output:     AUDITED     # Bash, external tool output → [DATA]
   user_input:      PERMISSIVE  # User messages — trusted in CLI/interactive context
   external_data:   CRITICAL    # WebFetch, curl, external API results → blocked
@@ -68,5 +72,8 @@ signing:
   enabled: true
   auto_sign_writes: true       # Sign writes until the session reads unverified content
   verify_on_read: true         # Verify signature on every memory_read
-  allow_unsigned_reads: false  # false = unsigned files get AUDITED treatment
-                               # true  = unsigned files pass through untagged
+  allow_unsigned_reads: false  # Only matters when memory_read is CRITICAL (its rule blocks):
+                               # false = unverified files are refused
+                               # true  = they are served, tagged [CRITICAL-DATA]
+                               # Under memory_read: AUDITED it has no effect;
+                               # unverified files are always served tagged [DATA].

@@ -23,8 +23,33 @@ def _sdk_version() -> str | None:
 
 @dataclass
 class FileRead:
-    path: str
-    lines: int | None  # None if line count unavailable (e.g. binary)
+    path: str          # palace-relative POSIX path when inside the palace, else as given
+    lines: int | None  # None if line count unavailable (missing, unreadable, or not UTF-8 text)
+    abs_path: str | None = None  # absolute path as passed to the Read tool
+
+
+def _count_text_lines(p: Path) -> int | None:
+    """Return the line count of a UTF-8 text file, or None if it is not valid UTF-8."""
+    try:
+        with p.open("r", encoding="utf-8", errors="strict") as fh:
+            return sum(1 for _ in fh)
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def _palace_relative(file_path: str, palace_path: str) -> str:
+    """Return file_path relative to palace_path (POSIX separators) if inside it."""
+    try:
+        p = Path(file_path)
+        root = Path(palace_path)
+        if not p.is_absolute():
+            return p.as_posix()
+        try:
+            return p.relative_to(root).as_posix()
+        except ValueError:
+            return p.resolve().relative_to(root.resolve()).as_posix()
+    except (ValueError, OSError):
+        return file_path
 
 
 @dataclass
@@ -111,7 +136,10 @@ class RunMetrics:
             "total_lines": self.total_lines,
             "estimated_tokens": self.estimated_tokens,
             "total_cost_usd": self.total_cost_usd,
-            "files_read": [{"path": r.path, "lines": r.lines} for r in self.files_read],
+            "files_read": [
+                {"path": r.path, "abs_path": r.abs_path, "lines": r.lines}
+                for r in self.files_read
+            ],
             "feedback": None,
             "suggestions": self.suggestions,
         }
@@ -165,9 +193,12 @@ class MetricsCollector:
             try:
                 p = Path(file_path)
                 if p.is_file():
-                    lines = sum(1 for _ in p.open("r", errors="replace"))
+                    lines = _count_text_lines(p)
             except OSError:
                 pass
 
-        self._metrics.files_read.append(FileRead(path=file_path, lines=lines))
+        rel = _palace_relative(file_path, self._metrics.palace_path) if file_path else file_path
+        self._metrics.files_read.append(
+            FileRead(path=rel, lines=lines, abs_path=file_path or None)
+        )
         return {}  # allow the tool to proceed

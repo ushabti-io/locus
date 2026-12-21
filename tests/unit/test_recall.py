@@ -119,7 +119,11 @@ class TestExtraction:
         assert trust_tier([]) == "unverified"
         assert trust_tier([{"by": "process:x/1"}]) == "machine-confirmed"
         assert trust_tier([{"by": "process:x/1"}, {"by": "human:me"}]) == "human-reviewed"
-        assert trust_tier("human:me") == "human-reviewed"
+        # Same shapes lint accepts: one bare mapping counts, a bare string
+        # (which fails okf.verified-actor) does not.
+        assert trust_tier({"by": "human:me"}) == "human-reviewed"
+        assert trust_tier("human:me") == "unverified"
+        assert trust_tier(["human:me"]) == "unverified"
 
     def test_stale_rules(self) -> None:
         now = datetime(2026, 9, 7, tzinfo=UTC)
@@ -464,6 +468,34 @@ class TestConfig:
         with pytest.raises(RecallError, match="No roots configured"):
             resolve_roots(None, cwd=tmp_path, env={})
 
+    def test_toml_without_roots_falls_through_to_env(self, tmp_path: Path) -> None:
+        # recall.md: "the first source that yields anything wins". A
+        # .locus.toml holding only lint settings yields no roots.
+        (tmp_path / ".locus.toml").write_text('[lint]\narchive_globs = ["old/**"]\n')
+        env = {"LOCUS_PALACE": str(BUNDLE)}
+        assert resolve_roots(None, cwd=tmp_path, env=env) == [BUNDLE]
+        assert resolve_roots(None, cwd=tmp_path, env=env, sections=("lint", "recall")) == [BUNDLE]
+
+    def test_toml_without_roots_and_no_env_names_the_file(self, tmp_path: Path) -> None:
+        cfg = tmp_path / ".locus.toml"
+        cfg.write_text('[lint]\narchive_globs = ["old/**"]\n')
+        with pytest.raises(RecallError) as info:
+            resolve_roots(None, cwd=tmp_path, env={}, sections=("lint", "recall"))
+        message = str(info.value)
+        assert "No roots configured" in message
+        assert str(cfg) in message
+        assert "no [lint] or [recall] table in it declares roots" in message
+
+    def test_cli_recall_with_lint_only_toml_uses_env(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+    ) -> None:
+        (tmp_path / ".locus.toml").write_text('[lint]\narchive_globs = ["old/**"]\n')
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("LOCUS_PALACE", str(BUNDLE))
+        monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+        assert main(["--json", "valve chatter"]) == 0
+        assert "irrigation-schedule.md" in capsys.readouterr().out
+
 
 # ---------------------------------------------------------------------------
 # CLI
@@ -769,3 +801,28 @@ class TestReviewRegressions:
             index._con.execute("DROP TABLE docs_fts")
             with pytest.raises(RecallError, match="Index query failed"):
                 index.search("searchable marker", k=5)
+
+
+class TestSchemaUpgrade:
+    def test_old_schema_cache_is_reextracted(self, tmp_path: Path, cache_home: Path) -> None:
+        """A cache built by an older extractor must not keep its rows' tiers.
+
+        Simulates an index written under schema "1" whose row for an unchanged
+        file still says ``human-reviewed`` for a bare-string ``verified``,
+        which the current rules rank ``unverified``.
+        """
+        root = tmp_path / "root"
+        _write(root / "a.md", "---\nverified: human:alice\n---\n# A\n\nupgrade marker text\n")
+        index_path = cache_home / "upgrade.sqlite"
+        with RecallIndex([root], index_path=index_path) as index:
+            index.refresh()
+        con = sqlite3.connect(index_path)
+        con.execute("UPDATE docs SET tier = 'human-reviewed'")
+        con.execute("UPDATE meta SET value = '1' WHERE key = 'schema_version'")
+        con.commit()
+        con.close()
+
+        with RecallIndex([root], index_path=index_path) as index:
+            index.refresh()
+            hits = index.search("upgrade marker", k=5)
+        assert [h.tier for h in hits] == ["unverified"]

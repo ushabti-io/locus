@@ -21,7 +21,8 @@ no second configuration.
 1. repeated `--root DIR` flags
 2. `[lint] roots = [...]`, then `[recall] roots = [...]`, in a `.locus.toml`
    found in the working directory or any parent
-3. the `LOCUS_PALACE` environment variable
+3. the `LOCUS_PALACE` environment variable, also when the `.locus.toml` has
+   neither table declaring `roots` (one holding only `archive_globs`, say)
 
 ```toml
 # .locus.toml
@@ -38,7 +39,8 @@ analysis = "Analysis"
 ### Root kinds
 
 Each root is classified once, and the kind decides which rules apply and which
-index file is generated. `--kind` overrides the detection.
+index file is generated. `--kind okf|palace|memory` overrides the detection,
+for `locus lint` and `locus index` alike.
 
 | Kind | Detected by | Generates |
 |---|---|---|
@@ -60,7 +62,7 @@ bundle: `index.md` at the root wins over the memory heuristic.
 
 ```sh
 locus lint [--root DIR ...] [--fix] [--check] [--strict] [--json]
-           [--type-map DIR=TYPE ...] [--archive-glob GLOB ...]
+           [--type-map DIR=TYPE ...] [--archive-glob GLOB ...] [--kind KIND]
 ```
 
 Reports and exits 0 by default. `--check` is the CI gate: it exits 1 when any
@@ -92,16 +94,18 @@ full OKF conformance.
 | `okf.verified-actor` | error | A `verified` entry with no `by`. |
 | `okf.sources-resource` | error | A `sources` entry with no `resource`. |
 | `okf.index-frontmatter` | error | `index.md` carries frontmatter; only `okf_version` is allowed, and only at a bundle root. |
-| `okf.index-entry` | warning | A list item in `index.md` that is not `* [Title](path) - description`. |
+| `okf.index-entry` | warning | A list item in `index.md` that is not a link entry, `* [Title](path)`, optionally followed by ` - description`. The description is optional because `locus index` omits it for a document that has none. |
 | `okf.log-frontmatter` | error | `log.md` carries frontmatter. |
-| `okf.log-heading` | error | A `log.md` heading that is not an ISO 8601 `YYYY-MM-DD` date. |
-| `okf.log-order` | error | `log.md` entries run oldest first. Newest first is the spec's order. |
+| `okf.log-heading` | error | A level-two (`##`) `log.md` heading that is not an ISO 8601 `YYYY-MM-DD` date. Other heading levels, such as a `# Log` title, are not checked. |
+| `okf.log-order` | error | `log.md` `##` date headings run oldest first. Newest first is the spec's order. |
 | `okf.unreadable` | error | Not readable as UTF-8. |
 
 **What is never reported.** OKF section 4.1 says a consumer "MUST NOT reject
 documents with unrecognized fields" and "MUST tolerate unknown types". Unknown
 keys and unknown `type` values therefore pass, always. `verified` is accepted
-both as a list of mappings and as one bare mapping, and `index.md` and `log.md`
+both as a list of mappings and as one bare mapping (block or flow style), the
+same shapes recall derives a trust tier from; a bare actor string such as
+`verified: human:alice` is not a mapping and fails `okf.verified-actor`, and `index.md` and `log.md`
 are exempt from the type rule: they are directory apparatus, not concepts.
 
 ### Locus rules
@@ -110,19 +114,22 @@ are exempt from the type rule: they are directory apparatus, not concepts.
 |---|---|---|
 | `locus.size-limit` | warning over the soft limit, error over the hard one | Line counts from [`size-limits.md`](size-limits.md). |
 | `locus.room-main-file` | error | A palace room directory with no `<room-name>.md` or `README.md`, per [`room-conventions.md`](room-conventions.md). |
-| `locus.archive-status` | error (warning when `status` is already set) | A path matching an archive glob with no `status: deprecated`. |
+| `locus.archive-status` | error (warning when `status` is already set to another value) | A path matching an archive glob with no `status: deprecated`. |
 
 Size limits by file class:
 
 | Class | Soft | Hard | Applies to |
 |---|---|---|---|
 | `INDEX.md` | 40 | 50 | every root |
-| `MEMORY.md` | 150 | 200 | every root |
+| `MEMORY.md` | 150 | 200 | every root (Claude Code truncates it past ~200 lines) |
 | Room main file | 150 | 200 | palace roots |
 | Specialty file | 200 | 300 | palace roots |
 | Session log | none | none | never limited; append-only, consolidated later |
 
-`sessions/` and `journal/` contents are episodic and exempt. Container
+`sessions/` and `journal/` contents are episodic and exempt. The canonical
+fact file limit in [`size-limits.md`](size-limits.md) (100/150) is not
+linted: a canonical fact file is a role, not a path, so lint cannot tell one
+from any other specialty file and holds it to the specialty limits. Container
 directories with no markdown of their own (`global/`, `projects/`) are not
 rooms and are exempt from the main-file rule.
 
@@ -133,11 +140,11 @@ already exists, and it never deletes one.
 
 | Field | Inferred from |
 |---|---|
-| `type` | `--type-map DIR=TYPE` or `[lint.types]`. Directories are tried deepest first, each by its root-relative path and then by its bare name; `"."` is the whole-root default. |
+| `type` | `--type-map DIR=TYPE` or `[lint.types]`, and only when `type` is absent entirely. Directories are tried deepest first, each by its root-relative path and then by its bare name; `"."` is the whole-root default. |
 | `generated.at` | The date of the file's first git commit, when the file is inside a git repository. Only filled into an existing `generated` block. |
 | `status: deprecated` | A root-relative path matching an archive glob, and only when `status` is absent entirely. |
 
-Three deliberate limits:
+Four deliberate limits:
 
 - **A `generated` block is never invented.** `generated.by` names who produced
   the text, and nothing in a file says that. Writing `at` alone would trade
@@ -146,6 +153,10 @@ Three deliberate limits:
   reorder keys, restyle flow mappings, requote strings, and drop comments in
   every file it touched. Inserting a line leaves every byte the author wrote
   where they put it, and `{ by: x }` stays spaced while `{by: x}` stays tight.
+- **A present but empty key is left alone.** `type:` or `status:` with no
+  value is still a key the author wrote. Filling it would rewrite it and
+  inserting a second one would duplicate it, so the violation is reported
+  without a fix and is not counted as fixable.
 - **Idempotent by construction.** A key is only ever inserted when it is
   absent, so a second `--fix` is a no-op that produces identical bytes.
 
@@ -189,8 +200,11 @@ The routing table from [`index-format.md`](index-format.md), one row per
 level-one room under `global/` and `projects/`, inside the 50-line budget.
 
 Room descriptions come from the room main file: its frontmatter `description`,
-else the first sentence of its opening paragraph. A pipe in a description is
-escaped so it cannot open a new table column.
+used whole (collapsed to one line), else the first sentence of its opening
+paragraph, cut at 120 characters. A period after a common abbreviation
+(`e.g.`, `i.e.`, `etc.`, `vs.`) or a single-letter initial does not end the
+sentence. A pipe in a description is escaped so it cannot open a new table
+column.
 
 Over budget is an error, not a truncation. The spec's answer to a palace that
 outgrows 50 lines is sub-indices, and silently dropping rooms would make the
@@ -199,6 +213,15 @@ left as it was and the command exits 1.
 
 A palace with no rooms generates nothing rather than replacing a hand-written
 or bootstrapped `INDEX.md` with a placeholder.
+
+**Sub-indexed palaces are not generated.** When `global/INDEX.md` or any
+`projects/<name>/INDEX.md` exists, the root `INDEX.md` lists sub-indices
+rather than rooms ([`index-format.md`](index-format.md#sub-indices)).
+Regenerating it as a flat room table would discard those pointers, so
+`locus index` refuses such a root: it writes nothing, prints which sub-index
+files it found, and exits 1, in `--check` mode too. Maintain a sub-indexed
+palace's `INDEX.md` files by hand, and leave that root out of `locus index`
+in CI until generation is supported.
 
 ### `MEMORY.md` (Claude Code auto-memory)
 

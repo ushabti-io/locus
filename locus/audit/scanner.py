@@ -6,10 +6,11 @@ Algorithm defined in spec/audit-algorithm.md.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
-from pathlib import Path
+import re
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path, PurePosixPath
 
-from .model import RoomSignals, RoomResult, AuditSummary
+from .model import RoomSignals
 
 
 def _count_lines(path: Path) -> int:
@@ -34,13 +35,41 @@ def _is_recent(ts_str: str | None) -> bool:
         return False
 
 
+_SESSION_DATE_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})")
+
+
 def _days_ago(path: Path) -> float:
+    """Age in days of a session log.
+
+    Uses the date in the filename (``YYYY-MM-DD.md``, optionally followed by a
+    suffix such as ``YYYY-MM-DD-topic.md``) when it parses, because mtime is
+    reset by git checkouts, copies and editors. Falls back to file mtime.
+    """
+    m = _SESSION_DATE_RE.match(path.name)
+    if m:
+        try:
+            d = date.fromisoformat(m.group(1))
+            start = datetime(d.year, d.month, d.day, tzinfo=timezone.utc)
+            return max(0.0, (datetime.now(timezone.utc) - start).total_seconds() / 86400)
+        except ValueError:
+            pass
     try:
         mtime = path.stat().st_mtime
         age = datetime.now(timezone.utc).timestamp() - mtime
         return age / 86400
     except OSError:
         return 0.0
+
+
+def room_parts(path: str | Path) -> tuple[str, ...]:
+    """Split a palace-relative path into its segments (POSIX or native separators)."""
+    text = str(path).replace("\\", "/").strip("/")
+    return tuple(p for p in PurePosixPath(text).parts if p not in ("", "."))
+
+
+def is_within(path_parts: tuple[str, ...], room: tuple[str, ...]) -> bool:
+    """True if path_parts is room itself or lies under it (segment match, not prefix)."""
+    return bool(room) and path_parts[: len(room)] == room
 
 
 def discover_rooms(palace_root: Path) -> tuple[list[Path], int]:
@@ -55,9 +84,11 @@ def discover_rooms(palace_root: Path) -> tuple[list[Path], int]:
     skip = {"_metrics", "sessions", "archived"}
 
     for d in palace_root.rglob("*/"):
-        if any(part in skip for part in d.parts):
-            continue
         if d == palace_root:
+            continue
+        # Use palace-relative parts so a palace stored under e.g. ~/sessions/
+        # or /archived/ still discovers its rooms.
+        if any(part in skip for part in d.relative_to(palace_root).parts):
             continue
         main = d / f"{d.name}.md"
         if main.exists():
@@ -110,6 +141,43 @@ def load_metrics(palace_root: Path) -> list[dict]:
     return runs
 
 
+def _read_path_parts(fr: dict, run: dict, palace_root: Path) -> tuple[str, ...] | None:
+    """Return the palace-relative segments of a files_read entry, or None.
+
+    Accepts both record shapes: palace-relative ``path`` (0.11.0+) and the
+    older absolute ``path``. Absolute paths are made relative to the audited
+    palace root, or to the run's own ``palace_path`` (the palace may have
+    moved since the run).
+    """
+    raw = fr.get("path")
+    if not isinstance(raw, str) or not raw:
+        return None
+    p = Path(raw)
+    if not p.is_absolute():
+        return room_parts(raw)
+    roots = [palace_root]
+    rp = run.get("palace_path")
+    if isinstance(rp, str) and rp:
+        roots.append(Path(rp))
+    for root in roots:
+        for candidate_root in (root, root.resolve()):
+            try:
+                return room_parts(p.relative_to(candidate_root).as_posix())
+            except ValueError:
+                continue
+    return None
+
+
+def _run_touches(run: dict, room: tuple[str, ...], palace_root: Path) -> bool:
+    for fr in run.get("files_read", []) or []:
+        if not isinstance(fr, dict):
+            continue
+        parts = _read_path_parts(fr, run, palace_root)
+        if parts is not None and is_within(parts, room):
+            return True
+    return False
+
+
 def enrich_with_metrics(
     room_dir: Path,
     palace_root: Path,
@@ -117,15 +185,9 @@ def enrich_with_metrics(
     runs: list[dict],
 ) -> None:
     """Populate retrieval/feedback signals from metrics runs."""
-    rel = str(room_dir.relative_to(palace_root))
+    room = room_parts(room_dir.relative_to(palace_root).as_posix())
 
-    touching = [
-        r for r in runs
-        if any(
-            fr.get("path", "").startswith(rel)
-            for fr in r.get("files_read", [])
-        )
-    ]
+    touching = [r for r in runs if _run_touches(r, room, palace_root)]
     if not touching:
         return
 
@@ -152,41 +214,82 @@ def enrich_with_metrics(
         signals.feedback_fail_rate = sum(1 for f in feedback if f.get("quality") == "fail") / total
 
 
-def score_room(signals: RoomSignals) -> tuple[str, list[str]]:
-    """Return (status, actions) for a room given its signals."""
+def score_room(signals: RoomSignals, room: str = "this room") -> tuple[str, list[str]]:
+    """Return (status, actions) for a room given its signals.
+
+    ``room`` is the palace-relative room path, used in the action text.
+    Action wording follows spec/health-report-format.md: the observed value,
+    the limit or threshold, then what to do.
+    """
     actions: list[str] = []
+    consolidate = f"Run `/locus-consolidate {room}`"
 
     # Critical conditions
     if signals.main_lines > 200:
-        actions.append("Run /locus-consolidate on this room (main file over 200-line limit)")
+        actions.append(
+            f"main file {signals.main_lines} lines (limit: 200). {consolidate}."
+        )
     if signals.max_specialty_lines > 300:
-        actions.append("Split the oversized specialty file (over 300-line limit)")
+        actions.append(
+            f"largest specialty file {signals.max_specialty_lines} lines (limit: 300). "
+            "Split it into smaller specialty files."
+        )
     if signals.feedback_fail_rate is not None and signals.feedback_fail_rate > 0.3:
-        actions.append("Review room structure — fail rate exceeds 30%")
+        actions.append(
+            f"feedback fail rate {signals.feedback_fail_rate:.0%} (limit: 30%). "
+            "Review room structure and its INDEX.md description."
+        )
 
     if actions:
         return "critical", actions
 
     # Degraded conditions
     if signals.main_lines > 150:
-        actions.append("Run /locus-consolidate on this room (main file approaching 200-line limit)")
+        actions.append(
+            f"main file {signals.main_lines} lines (threshold: 150). "
+            f"{consolidate} before it reaches the 200-line limit."
+        )
     if signals.session_log_count > 5:
-        actions.append(f"Run /locus-consolidate on this room ({signals.session_log_count} unprocessed session logs)")
+        actions.append(
+            f"{signals.session_log_count} unprocessed session logs (threshold: 5). {consolidate}."
+        )
     if signals.oldest_session_days is not None and signals.oldest_session_days > 30:
-        actions.append("Archive or consolidate stale session logs (oldest is over 30 days)")
+        actions.append(
+            f"oldest session log {signals.oldest_session_days:.0f} days old (threshold: 30). "
+            "Archive or consolidate stale session logs."
+        )
     if signals.retrieval_depth_avg is not None and signals.retrieval_depth_avg > 3.5:
-        actions.append("Improve INDEX.md description for this room to reduce retrieval depth")
+        actions.append(
+            f"avg retrieval depth {signals.retrieval_depth_avg:.1f} for Type A queries "
+            "(threshold: 3.5). Improve the INDEX.md description for this room."
+        )
     if signals.feedback_fail_rate is not None and signals.feedback_fail_rate > 0.15:
-        actions.append("Review room structure — fail rate exceeds 15%")
+        actions.append(
+            f"feedback fail rate {signals.feedback_fail_rate:.0%} (threshold: 15%). "
+            "Review room structure and its INDEX.md description."
+        )
 
     if actions:
         return "degraded", actions
 
     # Stale: no sessions, no metrics in last 90 days, tiny main file
     if signals.session_log_count == 0 and not signals.has_recent_metrics and signals.main_lines < 10:
-        return "stale", ["Consider archiving or deleting this room (no usage detected)"]
+        return "stale", [(
+            f"no session logs, no metrics in {_STALE_DAYS} days, main file "
+            f"{signals.main_lines} lines. Consider archiving or deleting this room."
+        )]
 
     return "healthy", []
+
+
+def count_feedback(runs: list[dict]) -> tuple[int, int, int]:
+    """Return (rated_runs, pass_count, fail_count) across all runs."""
+    feedback = [r["feedback"] for r in runs if isinstance(r.get("feedback"), dict)]
+    return (
+        len(feedback),
+        sum(1 for f in feedback if f.get("quality") == "pass"),
+        sum(1 for f in feedback if f.get("quality") == "fail"),
+    )
 
 
 def compute_global_feedback(runs: list[dict]) -> tuple[float | None, float | None]:

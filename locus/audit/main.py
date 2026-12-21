@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import importlib.metadata
 import json
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -12,17 +13,35 @@ from .model import AuditResult, AuditSummary, RoomResult
 from .scanner import (
     collect_room_signals,
     compute_global_feedback,
+    count_feedback,
     discover_rooms,
     enrich_with_metrics,
+    is_within,
     load_metrics,
+    room_parts,
     score_room,
 )
 from .report import render_markdown, write_reports
 
 
+def _matches_room_filter(room_dir: Path, palace_path: Path, room_filter: str) -> bool:
+    """Segment-based --room match on the palace-relative room path.
+
+    ``projects/api`` matches that room and rooms nested under it; a trailing
+    segment such as ``api`` matches any room whose path ends in ``api``.
+    ``projects/ap`` matches nothing (no partial segments).
+    """
+    want = room_parts(room_filter)
+    if not want:
+        return True
+    have = room_parts(room_dir.relative_to(palace_path).as_posix())
+    return is_within(have, want) or have[-len(want):] == want
+
+
 def run_audit(palace_path: Path, room_filter: str | None = None) -> AuditResult:
     palace_path = palace_path.resolve()
-    audited_at = datetime.now(timezone.utc).isoformat()
+    # Seconds precision, Z suffix (spec/health-report-format.md).
+    audited_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     index = palace_path / "INDEX.md"
     index_lines = sum(1 for _ in index.open("r", errors="replace")) if index.exists() else 0
@@ -31,15 +50,16 @@ def run_audit(palace_path: Path, room_filter: str | None = None) -> AuditResult:
 
     room_dirs, unstructured = discover_rooms(palace_path)
     if room_filter:
-        room_dirs = [r for r in room_dirs if room_filter in str(r)]
+        room_dirs = [r for r in room_dirs if _matches_room_filter(r, palace_path, room_filter)]
 
     rooms: list[RoomResult] = []
     for room_dir in sorted(room_dirs):
         signals = collect_room_signals(room_dir)
         enrich_with_metrics(room_dir, palace_path, signals, runs)
-        status, actions = score_room(signals)
+        rel_path = room_dir.relative_to(palace_path).as_posix()
+        status, actions = score_room(signals, rel_path)
         rooms.append(RoomResult(
-            path=str(room_dir.relative_to(palace_path)),
+            path=rel_path,
             status=status,
             signals=signals,
             actions=actions,
@@ -55,6 +75,7 @@ def run_audit(palace_path: Path, room_filter: str | None = None) -> AuditResult:
         metrics_runs_analysed=len(runs),
     )
     summary.global_pass_rate, summary.global_fail_rate = compute_global_feedback(runs)
+    summary.rated_runs, summary.pass_runs, _ = count_feedback(runs)
 
     # Build prioritised action items (critical first, then degraded)
     action_items = []
@@ -77,7 +98,10 @@ def run_audit(palace_path: Path, room_filter: str | None = None) -> AuditResult:
             "priority": priority,
             "status": "warning",
             "room": "INDEX.md",
-            "action": f"Trim INDEX.md — {index_lines} lines exceeds 50-line limit",
+            "action": (
+                f"INDEX.md {index_lines} lines (limit: 50). "
+                "Trim it or split it into sub-indices."
+            ),
         })
         priority += 1
 
@@ -88,8 +112,9 @@ def run_audit(palace_path: Path, room_filter: str | None = None) -> AuditResult:
             "status": "warning",
             "room": "(unstructured)",
             "action": (
-                f"{unstructured} director{'y' if unstructured == 1 else 'ies'} contain .md files "
-                "but lack a <dirname>.md main file — add a main file or restructure into a proper room"
+                f"{unstructured} director{'y contains' if unstructured == 1 else 'ies contain'} "
+                f".md files but {'lacks' if unstructured == 1 else 'lack'} a <dirname>.md main "
+                "file. Add a main file or restructure into a proper room."
             ),
         })
 
@@ -123,7 +148,10 @@ def cli() -> None:
     parser.add_argument(
         "--room",
         default=None,
-        help="Scope audit to a single room path (substring match).",
+        help=(
+            "Scope audit to a room path relative to the palace root "
+            "(matches whole path segments; nested rooms are included)."
+        ),
     )
     parser.add_argument(
         "--json",
@@ -148,9 +176,11 @@ def cli() -> None:
 
     if not args.no_write:
         md_path, json_path = write_reports(result, args.palace.resolve())
-        print(f"\nReports written:")
-        print(f"  {md_path}")
-        print(f"  {json_path}")
+        # Keep stdout pure JSON under --json so it can be piped to a parser.
+        out = sys.stderr if args.output_json else sys.stdout
+        print("\nReports written:", file=out)
+        print(f"  {md_path}", file=out)
+        print(f"  {json_path}", file=out)
 
 
 if __name__ == "__main__":
