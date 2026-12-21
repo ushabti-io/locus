@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `ci(docker)`: the Docker workflow now runs after "Publish to PyPI" succeeds for a `v*` tag, instead of on the tag push, and waits until PyPI serves the version before building. On v0.11.0 the tag-triggered build ran before the package was on PyPI and failed. It can also be run by hand (`workflow_dispatch`) with a version.
+
 ## v0.11.0 — 2026-12-21
 
 First release since 0.10.0. Ships `locus recall`, `locus lint`, `locus index`,
